@@ -34,8 +34,17 @@ import {
   QcMaterialItemSetting,
   QcWestgardRuleSetting,
   INITIAL_QC_MATERIAL_DETAILS,
+  QC_DEVICE_GROUP_OPTIONS,
   INITIAL_WESTGARD_RULES
 } from '../data/qualityControlData';
+
+/** 设备分类下拉的显示文案，未在表中的分类直接显示分类名 */
+const DEVICE_GROUP_LABELS: Record<string, string> = {
+  D5100: 'D5100 (电化学发光模块)',
+  MQ2000: 'MQ2000 (糖化色谱模块)',
+  生化AU2700: '生化AU2700 (生化流水线)',
+  'Cobas 8000': 'Cobas 8000 (化学发光模块)',
+};
 
 interface QcMaterialManagementViewProps {
   user: UserProfile;
@@ -1277,10 +1286,10 @@ export const QcMaterialManagementView: React.FC<QcMaterialManagementViewProps> =
                     onChange={e => setNewMaterialForm({ ...newMaterialForm, deviceGroup: e.target.value })}
                     className="w-full border border-slate-300 rounded px-2.5 py-1.5 bg-white text-xs"
                   >
-                    <option value="D5100">D5100 (电化学发光模块)</option>
-                    <option value="MQ2000">MQ2000 (糖化色谱模块)</option>
-                    <option value="生化AU2700">生化AU2700 (生化流水线)</option>
-                    <option value="Cobas 8000">Cobas 8000 (化学发光模块)</option>
+                    <option value={''} disabled>请选择设备分类</option>
+                    {QC_DEVICE_GROUP_OPTIONS.map(group => (
+                      <option key={group} value={group}>{DEVICE_GROUP_LABELS[group] || group}</option>
+                    ))}
                   </select>
                 </div>
 

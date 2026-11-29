@@ -33,6 +33,7 @@ import {
   QcRecordItem,
   LjDataPoint,
   INITIAL_QC_MATERIALS,
+  QC_DEVICE_OPTIONS,
   QC_TEST_ITEMS,
   INITIAL_QC_RECORDS,
   INITIAL_LJ_PLOT_DATA
@@ -202,6 +203,17 @@ export const QualityControlManagementView: React.FC<QualityControlManagementView
   const currentMaterial = useMemo(() => {
     return INITIAL_QC_MATERIALS.find(m => m.id === selectedMaterialId) || INITIAL_QC_MATERIALS[0];
   }, [selectedMaterialId]);
+
+  // 切换仪器：数据页与质控图页共用，同步联动该仪器对应的首个质控物
+  const handleSelectDevice = (newDev: string) => {
+    setSelectedDevice(newDev);
+    const matchedMat = INITIAL_QC_MATERIALS.find(
+      m => m.device.includes(newDev) || newDev.includes(m.device)
+    );
+    if (matchedMat) {
+      setSelectedMaterialId(matchedMat.id);
+    }
+  };
 
   // Filtered records for main table
   const filteredRecords = useMemo(() => {
@@ -643,22 +655,12 @@ export const QualityControlManagementView: React.FC<QualityControlManagementView
                     <span className="text-slate-500">仪器:</span>
                     <select
                       value={selectedDevice}
-                      onChange={e => {
-                        const newDev = e.target.value;
-                        setSelectedDevice(newDev);
-                        const matchedMat = INITIAL_QC_MATERIALS.find(
-                          m => m.device.includes(newDev) || newDev.includes(m.device)
-                        );
-                        if (matchedMat) {
-                          setSelectedMaterialId(matchedMat.id);
-                        }
-                      }}
+                      onChange={e => handleSelectDevice(e.target.value)}
                       className="bg-white border border-slate-300 rounded px-2 py-1 text-xs text-slate-700 focus:outline-none focus:border-sky-500 font-medium"
                     >
-                      <option value="生化AU2700">生化AU2700</option>
-                      <option value="罗氏 Cobas 8000 (c702)">罗氏 Cobas 8000 (c702)</option>
-                      <option value="雅培 Alinity ci">雅培 Alinity ci</option>
-                      <option value="贝克曼 AU5800">贝克曼 AU5800</option>
+                      {QC_DEVICE_OPTIONS.map(dev => (
+                        <option key={dev} value={dev}>{dev}</option>
+                      ))}
                     </select>
                   </div>
 
@@ -1019,13 +1021,12 @@ export const QualityControlManagementView: React.FC<QualityControlManagementView
                     <span className="text-slate-500">仪器:</span>
                     <select
                       value={selectedDevice}
-                      onChange={e => setSelectedDevice(e.target.value)}
+                      onChange={e => handleSelectDevice(e.target.value)}
                       className="bg-white border border-slate-300 rounded px-2 py-1 text-xs text-slate-700 focus:outline-none focus:border-sky-500 font-medium"
                     >
-                      <option value="生化AU2700">生化AU2700</option>
-                      <option value="罗氏 Cobas 8000 (c702)">罗氏 Cobas 8000 (c702)</option>
-                      <option value="雅培 Alinity ci">雅培 Alinity ci</option>
-                      <option value="贝克曼 AU5800">贝克曼 AU5800</option>
+                      {QC_DEVICE_OPTIONS.map(dev => (
+                        <option key={dev} value={dev}>{dev}</option>
+                      ))}
                     </select>
                   </div>
 

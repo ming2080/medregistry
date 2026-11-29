@@ -93,6 +93,11 @@ export const INITIAL_QC_MATERIALS: QcMaterial[] = [
   },
 ];
 
+/** 质控仪器下拉选项：由质控物数据的仪器字段去重得到，新增质控物自动带入，不再写死 */
+export const QC_DEVICE_OPTIONS: string[] = Array.from(
+  new Set(INITIAL_QC_MATERIALS.map((m) => m.device).filter(Boolean))
+);
+
 export const QC_TEST_ITEMS: QcTestItem[] = [
   { code: 'TP', name: '总蛋白 (白蛋白)', unit: 'g/L', group: '肝功组', target1: 42.0, sd1: 1.2, cv1: 2.85, target2: 68.0, sd2: 1.8, cv2: 2.65 },
   { code: 'GLU', name: '葡萄糖', unit: 'mmol/L', group: '糖代谢', target1: 5.50, sd1: 0.12, cv1: 2.18, target2: 15.20, sd2: 0.38, cv2: 2.50 },
@@ -986,6 +991,11 @@ export const INITIAL_QC_MATERIAL_DETAILS: QcMaterialDetail[] = [
     rules: INITIAL_WESTGARD_RULES,
   },
 ];
+
+/** 设备分类下拉选项：由质控物明细数据的分类字段去重得到，新增质控物分类自动带入，不再写死 */
+export const QC_DEVICE_GROUP_OPTIONS: string[] = Array.from(
+  new Set(INITIAL_QC_MATERIAL_DETAILS.map((m) => m.deviceGroup).filter(Boolean))
+);
 
 export type QcRuleType = 'N-Xs' | 'R_Xs' | 'N_T' | 'N_X' | '(M of N)Xs';
 export type QcRuleSeverity = '警告' | '阻断失控';
