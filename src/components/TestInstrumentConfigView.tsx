@@ -46,6 +46,15 @@ export const TestInstrumentConfigView: React.FC<TestInstrumentConfigViewProps> =
   // Master Datasets State
   const [instruments, setInstruments] = useState<TestInstrument[]>(INITIAL_TEST_INSTRUMENTS);
 
+  // 部门筛选选项：由仪器数据去重生成并带台数，修复写死列表漏掉「检验科」的问题
+  const departmentOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    instruments.forEach((inst) =>
+      counts.set(inst.department, (counts.get(inst.department) ?? 0) + 1)
+    );
+    return Array.from(counts.entries()).map(([name, count]) => ({ name, count }));
+  }, [instruments]);
+
   // Filter States
   const [selectedHospitalUnit, setSelectedHospitalUnit] = useState<string>('中心医院');
   const [selectedDepartment, setSelectedDepartment] = useState<string>('微生物组');
@@ -528,13 +537,12 @@ export const TestInstrumentConfigView: React.FC<TestInstrumentConfigViewProps> =
               onChange={e => setSelectedDepartment(e.target.value)}
               className="border border-slate-300 rounded px-3 py-1.5 bg-white text-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
             >
-              <option value="全部">全部部门</option>
-              <option value="微生物组">微生物组</option>
-              <option value="生化组">生化组</option>
-              <option value="免疫组">免疫组</option>
-              <option value="临检组">临检组</option>
-              <option value="分子生物组">分子生物组</option>
-              <option value="急诊组">急诊组</option>
+              <option value="全部">全部部门（{instruments.length}台）</option>
+              {departmentOptions.map((dept) => (
+                <option key={dept.name} value={dept.name}>
+                  {dept.name}（{dept.count}台）
+                </option>
+              ))}
             </select>
           </div>
 
@@ -1054,12 +1062,11 @@ export const TestInstrumentConfigView: React.FC<TestInstrumentConfigViewProps> =
                     onChange={e => setDeviceForm({ ...deviceForm, department: e.target.value })}
                     className="w-full border border-slate-300 rounded px-3 py-1.5 focus:ring-2 focus:ring-blue-500"
                   >
-                    <option value="生化组">生化组</option>
-                    <option value="免疫组">免疫组</option>
-                    <option value="临检组">临检组</option>
-                    <option value="微生物组">微生物组</option>
-                    <option value="分子生物组">分子生物组</option>
-                    <option value="急诊组">急诊组</option>
+                    {departmentOptions.map((dept) => (
+                      <option key={dept.name} value={dept.name}>
+                        {dept.name}
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>

@@ -396,16 +396,14 @@ export const DepartmentInspectionRecordView: React.FC<DepartmentInspectionRecord
     { name: '张建华', title: '主任检验师', dept: '质控科' },
   ];
 
-  // 部门选项
-  const DEPARTMENT_OPTIONS = [
-    '全部部门',
-    '微生物组',
-    '生化组',
-    '免疫组',
-    '临检组',
-    '质谱分子组',
-    '输血科',
-  ];
+  // 部门选项：由设备数据去重生成并带台数，新增设备后自动出现新部门
+  const DEPARTMENT_OPTIONS = useMemo(() => {
+    const counts = new Map<string, number>();
+    deviceList.forEach((dev) =>
+      counts.set(dev.department, (counts.get(dev.department) ?? 0) + 1)
+    );
+    return Array.from(counts.entries()).map(([name, count]) => ({ name, count }));
+  }, [deviceList]);
 
   // 过滤后的设备列表
   const filteredDevices = useMemo(() => {
@@ -662,9 +660,10 @@ export const DepartmentInspectionRecordView: React.FC<DepartmentInspectionRecord
                 onChange={(e) => setSelectedDept(e.target.value)}
                 className="flex-1 px-2.5 py-1.5 bg-white border border-slate-300 rounded text-xs font-semibold text-slate-800 focus:outline-none focus:border-sky-500 cursor-pointer shadow-2xs"
               >
+                <option value="全部部门">全部部门（{deviceList.length}台）</option>
                 {DEPARTMENT_OPTIONS.map((dept) => (
-                  <option key={dept} value={dept}>
-                    {dept}
+                  <option key={dept.name} value={dept.name}>
+                    {dept.name}（{dept.count}台）
                   </option>
                 ))}
               </select>

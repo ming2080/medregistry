@@ -42,6 +42,15 @@ export const DeviceCatalogDictionaryView: React.FC<DeviceCatalogDictionaryViewPr
   // Master Dataset State
   const [devices, setDevices] = useState<DeviceCatalogItem[]>(INITIAL_DEVICE_CATALOG);
 
+  // 部门筛选选项：由设备目录数据去重生成并带台数，新增设备后自动出现新部门
+  const departmentOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    devices.forEach((item) =>
+      counts.set(item.department, (counts.get(item.department) ?? 0) + 1)
+    );
+    return Array.from(counts.entries()).map(([name, count]) => ({ name, count }));
+  }, [devices]);
+
   // Pagination States (Requirement: "一页帮我显示10条数据")
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(10);
@@ -356,13 +365,12 @@ export const DeviceCatalogDictionaryView: React.FC<DeviceCatalogDictionaryViewPr
               }}
               className="h-7 px-2.5 bg-white border border-slate-300 rounded text-xs text-slate-800 font-medium focus:ring-1 focus:ring-sky-500 focus:border-sky-500 outline-hidden"
             >
-              <option value="all">全部部门</option>
-              <option value="微生物组">微生物组</option>
-              <option value="生化组">生化组</option>
-              <option value="免疫组">免疫组</option>
-              <option value="临检常规组">临检常规组</option>
-              <option value="急诊检验科">急诊检验科</option>
-              <option value="输血科">输血科</option>
+              <option value="all">全部部门（{devices.length}台）</option>
+              {departmentOptions.map((dept) => (
+                <option key={dept.name} value={dept.name}>
+                  {dept.name}（{dept.count}台）
+                </option>
+              ))}
             </select>
           </div>
 
@@ -861,12 +869,11 @@ export const DeviceCatalogDictionaryView: React.FC<DeviceCatalogDictionaryViewPr
                     onChange={(e) => setFormData({ ...formData, department: e.target.value })}
                     className="w-full h-8 px-2 bg-white border border-slate-300 rounded text-xs font-medium focus:ring-1 focus:ring-sky-500 focus:border-sky-500 outline-hidden"
                   >
-                    <option value="生化组">生化组</option>
-                    <option value="免疫组">免疫组</option>
-                    <option value="微生物组">微生物组</option>
-                    <option value="临检常规组">临检常规组</option>
-                    <option value="急诊检验科">急诊检验科</option>
-                    <option value="输血科">输血科</option>
+                    {departmentOptions.map((dept) => (
+                      <option key={dept.name} value={dept.name}>
+                        {dept.name}
+                      </option>
+                    ))}
                   </select>
                 </div>
 
