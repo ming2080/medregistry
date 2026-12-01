@@ -29,6 +29,8 @@ import {
   Check,
 } from './MenuIcon';
 
+import { warehouseGroupOf, warehouseOptions } from '../utils/warehouseGroup';
+
 export interface StockReagentItem {
   id: string;
   code: string; // 试剂编码，如 001
@@ -328,8 +330,8 @@ export const ReagentStockQueryManagementView: React.FC<ReagentStockQueryManageme
   // Left Sidebar Category selection: 'ALL' | '检测试剂' | '质控品' | '微生物试剂'
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
 
-  // Filters
-  const [warehouseFilter, setWarehouseFilter] = useState<string>('生化库');
+  // Filters：默认「全部」展示全部在库试剂，汇总与截图口径一致
+  const [warehouseFilter, setWarehouseFilter] = useState<string>('全部');
   const [searchKeyword, setSearchKeyword] = useState<string>('');
   const [warningFilter, setWarningFilter] = useState<string>('全部'); // 全部 | 充足 | 正常 | 临期预警 | 低库存
 
@@ -359,6 +361,12 @@ export const ReagentStockQueryManagementView: React.FC<ReagentStockQueryManageme
     };
   }, [stockItems]);
 
+  // Warehouse options：由货位数据去重生成并带条数，不再写死库房列表
+  const warehouseSelectOptions = useMemo(
+    () => warehouseOptions(stockItems, (item) => item.location),
+    [stockItems],
+  );
+
   // Filtered dataset
   const filteredItems = useMemo(() => {
     return stockItems.filter((item) => {
@@ -367,11 +375,9 @@ export const ReagentStockQueryManagementView: React.FC<ReagentStockQueryManageme
         return false;
       }
 
-      // 2. Warehouse filter
-      if (warehouseFilter !== '全部') {
-        if (warehouseFilter === '生化库' && !item.location.includes('生化') && !item.location.includes('质控') && !item.location.includes('急诊')) {
-          // keep match realistic for biochemical lab scope
-        }
+      // 2. Warehouse filter：按货位归属的库房分组筛选
+      if (warehouseFilter !== '全部' && warehouseGroupOf(item.location) !== warehouseFilter) {
+        return false;
       }
 
       // 3. Warning Status Filter
@@ -501,13 +507,12 @@ export const ReagentStockQueryManagementView: React.FC<ReagentStockQueryManageme
                 }}
                 className="appearance-none bg-white border border-slate-300 rounded px-2.5 py-1 pr-6 text-slate-800 text-xs focus:outline-none focus:ring-1 focus:ring-blue-500"
               >
-                <option value="生化库">生化库</option>
-                <option value="全部">全部多级库房</option>
-                <option value="免疫库">免疫库</option>
-                <option value="血液库">血液库</option>
-                <option value="临检库">临检库</option>
-                <option value="质控专用库">质控专用库</option>
-                <option value="检验科总库">检验科总库</option>
+                <option value="全部">全部多级库房（{stockItems.length}）</option>
+                {warehouseSelectOptions.map((option) => (
+                  <option key={option.name} value={option.name}>
+                    {option.name}（{option.count}）
+                  </option>
+                ))}
               </select>
               <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-1.5 top-2 pointer-events-none" />
             </div>

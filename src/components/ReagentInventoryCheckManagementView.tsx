@@ -32,6 +32,7 @@ import {
   Copy,
   ShieldAlert,
 } from './MenuIcon';
+import { warehouseGroupOf, warehouseOptions } from '../utils/warehouseGroup';
 
 export interface CheckItem {
   code: string;
@@ -793,29 +794,18 @@ export const ReagentInventoryCheckManagementView: React.FC<ReagentInventoryCheck
   // Active targeted order for view/revoke/delete
   const [targetOrder, setTargetOrder] = useState<InventoryCheckOrder | null>(null);
 
+  // Warehouse options：由盘点单数据去重生成并带条数，不再写死库房列表
+  const warehouseSelectOptions = useMemo(
+    () => warehouseOptions(orders, (order) => order.warehouse),
+    [orders],
+  );
+
   // Filtered orders
   const filteredOrders = useMemo(() => {
     return orders.filter((order) => {
-      // 库房筛选
-      if (warehouseFilter !== '全部') {
-        if (warehouseFilter === '生化库' && !order.warehouse.includes('生化')) {
-          return false;
-        }
-        if (warehouseFilter === '免疫库' && !order.warehouse.includes('免疫')) {
-          return false;
-        }
-        if (warehouseFilter === '血液库' && !order.warehouse.includes('血液')) {
-          return false;
-        }
-        if (warehouseFilter === '临检库' && !order.warehouse.includes('临检')) {
-          return false;
-        }
-        if (warehouseFilter === '质控专用库' && !order.warehouse.includes('质控')) {
-          return false;
-        }
-        if (warehouseFilter === '检验科总库' && !order.warehouse.includes('总库')) {
-          return false;
-        }
+      // 库房筛选：按库房名称归组比对
+      if (warehouseFilter !== '全部' && warehouseGroupOf(order.warehouse) !== warehouseFilter) {
+        return false;
       }
       // 状态筛选
       if (statusFilter !== '全部' && order.status !== statusFilter) {
@@ -1144,13 +1134,12 @@ export const ReagentInventoryCheckManagementView: React.FC<ReagentInventoryCheck
                 }}
                 className="appearance-none bg-white border border-slate-300 rounded px-2.5 py-1 pr-6 text-slate-800 text-xs focus:outline-none focus:ring-1 focus:ring-blue-500"
               >
-                <option value="全部">全部库房</option>
-                <option value="生化库">生化库</option>
-                <option value="免疫库">免疫库</option>
-                <option value="血液库">血液库</option>
-                <option value="临检库">临检库</option>
-                <option value="质控专用库">质控专用库</option>
-                <option value="检验科总库">检验科总库</option>
+                <option value="全部">全部库房（{orders.length}）</option>
+                {warehouseSelectOptions.map((option) => (
+                  <option key={option.name} value={option.name}>
+                    {option.name}（{option.count}）
+                  </option>
+                ))}
               </select>
               <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-1.5 top-2 pointer-events-none" />
             </div>
