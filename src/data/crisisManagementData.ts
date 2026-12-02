@@ -389,3 +389,59 @@ export const getUnclosedCrisisItems = (): CrisisManagementItem[] =>
 
 /** 未闭环危急值通报条数，供首页与消息中心共用 */
 export const getUnclosedCrisisCount = (): number => getUnclosedCrisisItems().length;
+
+/** 处理状态的固定顺序与下拉展示文案：顺序固定，条数由数据实时计算 */
+export const CRISIS_STATUS_ORDER: CrisisManagementItem['status'][] = [
+  '待处理',
+  '已通知',
+  '已反馈',
+  '已忽略',
+];
+
+export const CRISIS_STATUS_LABELS: Record<CrisisManagementItem['status'], string> = {
+  待处理: '待处理 (未闭环)',
+  已通知: '已通知 (待反馈)',
+  已反馈: '已反馈 (已闭环)',
+  已忽略: '已忽略',
+};
+
+/** 消息类型的固定顺序与下拉展示文案：顺序固定，条数由数据实时计算 */
+export const CRISIS_TYPE_ORDER: CrisisManagementItem['messageType'][] = [
+  '危急值',
+  '多重耐药',
+  '传染病',
+  '极限异常',
+];
+
+export const CRISIS_TYPE_LABELS: Record<CrisisManagementItem['messageType'], string> = {
+  危急值: '危急值预警',
+  多重耐药: '多重耐药菌 (MDR)',
+  传染病: '法定传染病',
+  极限异常: '极限异常值',
+};
+
+export interface CrisisFilterOption {
+  value: string;
+  label: string;
+  count: number;
+}
+
+/** 处理状态筛选选项：按固定顺序排列，条数由当前数据统计，零条状态仍保留 */
+export const getCrisisStatusOptions = (
+  items: CrisisManagementItem[],
+): CrisisFilterOption[] =>
+  CRISIS_STATUS_ORDER.map((status) => ({
+    value: status,
+    label: CRISIS_STATUS_LABELS[status],
+    count: items.filter((item) => item.status === status).length,
+  }));
+
+/** 消息类型筛选选项：按固定顺序排列，条数由当前数据统计，零条类型仍保留 */
+export const getCrisisTypeOptions = (
+  items: CrisisManagementItem[],
+): CrisisFilterOption[] =>
+  CRISIS_TYPE_ORDER.map((messageType) => ({
+    value: messageType,
+    label: CRISIS_TYPE_LABELS[messageType],
+    count: items.filter((item) => item.messageType === messageType).length,
+  }));

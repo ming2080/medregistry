@@ -774,6 +774,15 @@ export const ReagentUsageManagementView: React.FC<{
     });
   }, [orders, filterWarehouse, filterOrderNo, filterStatus]);
 
+  // 状态筛选选项：由当前单据统计各状态条数，顺序固定，零条状态仍保留
+  const statusOptions = useMemo(() => {
+    const order: UsageOrder['status'][] = ['登记', '发送', '已核销'];
+    return order.map((status) => ({
+      value: status,
+      count: orders.filter((o) => o.status === status).length,
+    }));
+  }, [orders]);
+
   // 分页数据 (一页正好 10 条)
   const totalPages = Math.ceil(filteredOrders.length / pageSize) || 1;
   const paginatedOrders = useMemo(() => {
@@ -1030,10 +1039,12 @@ export const ReagentUsageManagementView: React.FC<{
             onChange={e => setFilterStatus(e.target.value)}
             className="border border-slate-300 rounded px-2.5 py-1 bg-white text-slate-800 focus:outline-hidden focus:border-blue-500 cursor-pointer min-w-[80px]"
           >
-            <option value="全部">全部</option>
-            <option value="登记">登记</option>
-            <option value="发送">发送</option>
-            <option value="已核销">已核销</option>
+            <option value="全部">全部 ({orders.length} 条)</option>
+            {statusOptions.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.value} ({option.count} 条)
+              </option>
+            ))}
           </select>
         </div>
 

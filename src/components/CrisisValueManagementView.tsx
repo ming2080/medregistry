@@ -28,7 +28,9 @@ import { UserProfile } from '../types/navigation';
 import {
   CrisisManagementItem,
   INITIAL_CRISIS_ITEMS,
-  CrisisFlowRecord
+  CrisisFlowRecord,
+  getCrisisStatusOptions,
+  getCrisisTypeOptions,
 } from '../data/crisisManagementData';
 
 interface CrisisValueManagementViewProps {
@@ -76,6 +78,19 @@ export const CrisisValueManagementView: React.FC<CrisisValueManagementViewProps>
       return matchStatus && matchType && matchBarcode;
     });
   }, [items, statusFilter, typeFilter, barcodeFilter]);
+
+  // 筛选下拉选项：由当前数据统计各状态/类型条数，零条选项仍保留
+  const statusOptions = useMemo(() => getCrisisStatusOptions(items), [items]);
+  const typeOptions = useMemo(() => getCrisisTypeOptions(items), [items]);
+
+  // 表头统计：一次遍历汇总各状态条数，供提示条展示
+  const statusSummary = useMemo(() => {
+    const summary = { 待处理: 0, 已通知: 0, 已反馈: 0, 已忽略: 0 };
+    items.forEach((item) => {
+      summary[item.status] += 1;
+    });
+    return summary;
+  }, [items]);
 
   // Active / Selected item
   const currentItem = useMemo(() => {
@@ -256,11 +271,12 @@ export const CrisisValueManagementView: React.FC<CrisisValueManagementViewProps>
                 onChange={(e) => setStatusFilter(e.target.value)}
                 className="h-8 px-2.5 bg-slate-50 border border-slate-300 rounded text-slate-800 text-xs focus:ring-1 focus:ring-sky-500 focus:bg-white transition-colors"
               >
-                <option value="全部">全部状态</option>
-                <option value="待处理">待处理 (未闭环)</option>
-                <option value="已通知">已通知 (待反馈)</option>
-                <option value="已反馈">已反馈 (已闭环)</option>
-                <option value="已忽略">已忽略</option>
+                <option value="全部">全部状态 ({items.length} 条)</option>
+                {statusOptions.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label} ({option.count} 条)
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -272,11 +288,12 @@ export const CrisisValueManagementView: React.FC<CrisisValueManagementViewProps>
                 onChange={(e) => setTypeFilter(e.target.value)}
                 className="h-8 px-2.5 bg-slate-50 border border-slate-300 rounded text-slate-800 text-xs focus:ring-1 focus:ring-sky-500 focus:bg-white transition-colors"
               >
-                <option value="全部">全部类型</option>
-                <option value="危急值">危急值预警</option>
-                <option value="多重耐药">多重耐药菌 (MDR)</option>
-                <option value="传染病">法定传染病</option>
-                <option value="极限异常">极限异常值</option>
+                <option value="全部">全部类型 ({items.length} 条)</option>
+                {typeOptions.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label} ({option.count} 条)
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -381,15 +398,15 @@ export const CrisisValueManagementView: React.FC<CrisisValueManagementViewProps>
               <span className="text-slate-300">·</span>
               <span className="text-xs text-rose-600 font-semibold flex items-center gap-1">
                 <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping" />
-                待处理: {items.filter((i) => i.status === '待处理').length} 条
+                待处理: {statusSummary['待处理']} 条
               </span>
               <span className="text-slate-300">·</span>
               <span className="text-xs text-sky-600">
-                已通知: {items.filter((i) => i.status === '已通知').length} 条
+                已通知: {statusSummary['已通知']} 条
               </span>
               <span className="text-slate-300">·</span>
               <span className="text-xs text-emerald-600">
-                已闭环反馈: {items.filter((i) => i.status === '已反馈').length} 条
+                已闭环反馈: {statusSummary['已反馈']} 条
               </span>
             </div>
 
