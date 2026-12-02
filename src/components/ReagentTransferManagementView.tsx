@@ -31,6 +31,7 @@ import {
   Copy,
   FolderOpen,
 } from './MenuIcon';
+import { warehouseGroupOf, warehouseOptionsMany } from '../utils/warehouseGroup';
 
 export interface TransferItem {
   code: string;
@@ -746,7 +747,7 @@ export const ReagentTransferManagementView: React.FC<{
   const [orders, setOrders] = useState<TransferOrder[]>(INITIAL_TRANSFER_ORDERS);
 
   // 3. 筛选条件 (严格匹配截图 image_d65fc248.png)
-  const [filterWarehouse, setFilterWarehouse] = useState<string>('生化库');
+  const [filterWarehouse, setFilterWarehouse] = useState<string>('全部');
   const [filterOrderNo, setFilterOrderNo] = useState<string>('');
   const [filterDateRange, setFilterDateRange] = useState<string>('2026-10-01 ~ 2026-10-31');
   const [filterStatus, setFilterStatus] = useState<string>('全部');
@@ -821,17 +822,23 @@ export const ReagentTransferManagementView: React.FC<{
     ],
   });
 
+  // Warehouse options：由调拨单调出/调入两个库房字段去重生成并带条数，不再写死库房列表
+  const warehouseSelectOptions = useMemo(
+    () => warehouseOptionsMany(orders, (order) => [order.outWarehouse, order.inWarehouse]),
+    [orders],
+  );
+
   // 筛选后的单据列表
   const filteredOrders = useMemo(() => {
     return orders.filter(o => {
       // 区分调出或调入
       if (o.direction !== activeTab) return false;
 
-      // 库房筛选
+      // 库房筛选：按当前方向一侧库房的归属分组筛选，之前是空判断、选库房实际不起作用
       if (filterWarehouse !== '全部') {
         const targetWh = activeTab === 'out' ? o.outWarehouse : o.inWarehouse;
-        if (!targetWh.includes(filterWarehouse.replace('库', ''))) {
-          // 放宽匹配
+        if (warehouseGroupOf(targetWh) !== filterWarehouse) {
+          return false;
         }
       }
 
@@ -1121,11 +1128,11 @@ export const ReagentTransferManagementView: React.FC<{
             onChange={e => setFilterWarehouse(e.target.value)}
             className="border border-slate-300 rounded px-2.5 py-1 bg-white text-slate-800 focus:outline-hidden focus:border-blue-500 cursor-pointer min-w-[100px]"
           >
-            <option value="生化库">生化库</option>
-            <option value="临检库">临检库</option>
-            <option value="免疫库">免疫库</option>
-            <option value="微生物库">微生物库</option>
-            <option value="检验科总库">检验科总库</option>
+            {warehouseSelectOptions.map((option) => (
+              <option key={option.name} value={option.name}>
+                {option.name}（{option.count}）
+              </option>
+            ))}
             <option value="全部">全部库房</option>
           </select>
         </div>
@@ -1188,7 +1195,7 @@ export const ReagentTransferManagementView: React.FC<{
             onClick={() => {
               setFilterOrderNo('');
               setFilterStatus('全部');
-              setFilterWarehouse('生化库');
+              setFilterWarehouse('全部');
               showNotice('筛选条件已重置');
             }}
             title="重置筛选"

@@ -31,6 +31,7 @@ import {
   Copy,
   ShieldAlert,
 } from './MenuIcon';
+import { warehouseGroupOf, warehouseOptions } from '../utils/warehouseGroup';
 
 export interface LossItem {
   code: string;
@@ -556,7 +557,7 @@ export const ReagentLossManagementView: React.FC<{
   const [selectedOrderId, setSelectedOrderId] = useState<string>('LOSS-003');
 
   // 4. 筛选条件 (严格匹配截图 image_3fb5d66c.png)
-  const [filterWarehouse, setFilterWarehouse] = useState<string>('生化库');
+  const [filterWarehouse, setFilterWarehouse] = useState<string>('全部');
   const [filterDateRange, setFilterDateRange] = useState<string>('2026-10-01 ~ 2026-10-31');
   const [filterStatus, setFilterStatus] = useState<string>('全部');
 
@@ -611,14 +612,18 @@ export const ReagentLossManagementView: React.FC<{
     ],
   });
 
+  // Warehouse options：由报损单数据去重生成并带条数，不再写死库房列表
+  const warehouseSelectOptions = useMemo(
+    () => warehouseOptions(orders, (order) => order.warehouse),
+    [orders],
+  );
+
   // 筛选后的单据
   const filteredOrders = useMemo(() => {
     return orders.filter(o => {
-      // 库房筛选
-      if (filterWarehouse !== '全部') {
-        if (!o.warehouse.includes(filterWarehouse.replace('库', ''))) {
-          // 放宽库房匹配
-        }
+      // 库房筛选：按库房归属分组筛选，之前是空判断、选库房实际不起作用
+      if (filterWarehouse !== '全部' && warehouseGroupOf(o.warehouse) !== filterWarehouse) {
+        return false;
       }
 
       // 状态筛选
@@ -816,9 +821,11 @@ export const ReagentLossManagementView: React.FC<{
               onChange={e => setFilterWarehouse(e.target.value)}
               className="border border-slate-300 rounded px-2.5 py-1 bg-white text-slate-800 focus:outline-hidden focus:border-blue-500 cursor-pointer min-w-[100px]"
             >
-              <option value="生化库">生化库</option>
-              <option value="临检库">临检库</option>
-              <option value="免疫库">免疫库</option>
+              {warehouseSelectOptions.map((option) => (
+                <option key={option.name} value={option.name}>
+                  {option.name}（{option.count}）
+                </option>
+              ))}
               <option value="全部">全部库房</option>
             </select>
           </div>
@@ -864,7 +871,7 @@ export const ReagentLossManagementView: React.FC<{
             <button
               onClick={() => {
                 setFilterStatus('全部');
-                setFilterWarehouse('生化库');
+                setFilterWarehouse('全部');
                 showNotice('筛选条件已重置');
               }}
               title="重置筛选"

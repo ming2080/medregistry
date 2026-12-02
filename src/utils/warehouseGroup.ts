@@ -50,3 +50,25 @@ export function warehouseOptions<T>(
     count: counts.get(name) ?? 0,
   }));
 }
+
+/**
+ * 由多处库房字段去重生成库房下拉选项（带条数），按固定顺序排列。
+ * 如调拨单同时有调出/调入库房，同一单据的两个库房各计一次，
+ * 选项条数为该分组在全部字段中出现的次数。
+ */
+export function warehouseOptionsMany<T>(
+  items: readonly T[],
+  getLocations: (item: T) => string[],
+): WarehouseOption[] {
+  const counts = new Map<string, number>();
+  items.forEach((item) => {
+    getLocations(item).forEach((location) => {
+      const group = warehouseGroupOf(location);
+      counts.set(group, (counts.get(group) ?? 0) + 1);
+    });
+  });
+  return WAREHOUSE_GROUP_ORDER.filter((name) => counts.has(name)).map((name) => ({
+    name,
+    count: counts.get(name) ?? 0,
+  }));
+}
