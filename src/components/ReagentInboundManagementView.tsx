@@ -27,6 +27,8 @@ import {
   Building2,
   CalendarCheck,
 } from './MenuIcon';
+import { warehouseGroupOf, warehouseOptions } from '../utils/warehouseGroup';
+import { countedOptions } from '../utils/countedOptions';
 
 export interface InboundItem {
   code: string;
@@ -614,7 +616,7 @@ export const ReagentInboundManagementView: React.FC<{
   const [orders, setOrders] = useState<InboundOrder[]>(INITIAL_INBOUND_ORDERS);
 
   // 2. 筛选条件 (严格对应图片 image_9ab8443e.png: 当前库房、入库类型、入库单号、编制日期、状态)
-  const [filterWarehouse, setFilterWarehouse] = useState<string>('生化库');
+  const [filterWarehouse, setFilterWarehouse] = useState<string>('全部库房');
   const [filterInType, setFilterInType] = useState<string>('全部类型');
   const [filterOrderNo, setFilterOrderNo] = useState<string>('');
   const [filterDateRange, setFilterDateRange] = useState<string>('2026-10-01 ~ 2026-10-31');
@@ -728,15 +730,29 @@ export const ReagentInboundManagementView: React.FC<{
     );
   };
 
+  // 筛选下拉选项：均由入库单数据去重生成并带条数，不再写死选项；
+  // 默认库房为「全部库房」，之前默认「生化库」会把其他库房的单据挡在首屏之外。
+  // 库房按共用归组规则换算（生化组→生化库、输血科→输血科库）；
+  // 入库类型不再出现数据里没有的「应急调配」。
+  const warehouseSelectOptions = useMemo(
+    () => warehouseOptions(orders, (order) => order.warehouse),
+    [orders],
+  );
+  const inTypeSelectOptions = useMemo(
+    () => countedOptions(orders, (order) => order.inType),
+    [orders],
+  );
+  const statusSelectOptions = useMemo(
+    () => countedOptions(orders, (order) => order.status),
+    [orders],
+  );
+
   // 数据过滤计算
   const filteredOrders = useMemo(() => {
     return orders.filter((o) => {
-      // 库房过滤
-      if (filterWarehouse !== '全部库房') {
-        const targetWarehouse = filterWarehouse.replace('库', '');
-        if (!o.warehouse.includes(targetWarehouse)) {
-          return false;
-        }
+      // 库房过滤：按库房归属分组筛选
+      if (filterWarehouse !== '全部库房' && warehouseGroupOf(o.warehouse) !== filterWarehouse) {
+        return false;
       }
       // 入库类型
       if (filterInType !== '全部类型' && o.inType !== filterInType) {
@@ -1127,12 +1143,12 @@ export const ReagentInboundManagementView: React.FC<{
               onChange={(e) => setFilterWarehouse(e.target.value)}
               className="bg-white border border-slate-300 rounded px-2.5 py-1 text-xs text-slate-800 focus:outline-none focus:border-blue-500"
             >
-              <option value="生化库">生化库</option>
-              <option value="临检库">临检库</option>
-              <option value="免疫库">免疫库</option>
-              <option value="微生物库">微生物库</option>
-              <option value="输血科">输血科库</option>
-              <option value="全部库房">全部库房</option>
+              <option value="全部库房">全部库房 ({orders.length}笔)</option>
+              {warehouseSelectOptions.map((option) => (
+                <option key={option.name} value={option.name}>
+                  {option.name} ({option.count}笔)
+                </option>
+              ))}
             </select>
           </div>
 
@@ -1144,11 +1160,12 @@ export const ReagentInboundManagementView: React.FC<{
               onChange={(e) => setFilterInType(e.target.value)}
               className="bg-white border border-slate-300 rounded px-2.5 py-1 text-xs text-slate-800 focus:outline-none focus:border-blue-500"
             >
-              <option value="外购入库">外购入库</option>
-              <option value="调拨入库">调拨入库</option>
-              <option value="应急调配">应急调配</option>
-              <option value="厂商赠送">厂商赠送</option>
-              <option value="全部类型">全部类型</option>
+              <option value="全部类型">全部类型 ({orders.length}笔)</option>
+              {inTypeSelectOptions.map((option) => (
+                <option key={option.name} value={option.name}>
+                  {option.name} ({option.count}笔)
+                </option>
+              ))}
             </select>
           </div>
 
@@ -1189,10 +1206,12 @@ export const ReagentInboundManagementView: React.FC<{
               onChange={(e) => setFilterStatus(e.target.value)}
               className="bg-white border border-slate-300 rounded px-2.5 py-1 text-xs text-slate-800 focus:outline-none focus:border-blue-500"
             >
-              <option value="全部">全部</option>
-              <option value="登记">登记</option>
-              <option value="审核">审核</option>
-              <option value="已退货">已退货</option>
+              <option value="全部">全部 ({orders.length}笔)</option>
+              {statusSelectOptions.map((option) => (
+                <option key={option.name} value={option.name}>
+                  {option.name} ({option.count}笔)
+                </option>
+              ))}
             </select>
           </div>
 

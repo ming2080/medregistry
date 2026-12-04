@@ -1,5 +1,5 @@
-// 库房分组：按存放位置 / 库房名称中的关键字归组，供试剂库存查询、试剂盘点等
-// 页面的「当前库房」筛选下拉共用；选项由在库数据去重生成并带条数，
+// 库房分组：按存放位置 / 库房名称中的关键字归组，供试剂库存查询、试剂盘点、
+// 试剂入库等页面的「当前库房」筛选下拉共用；选项由在库数据去重生成并带条数，
 // 不再写死库房列表，避免出现数据里没有的库房、或选了库房却筛不出结果。
 
 /** 库房分组在下拉中的固定展示顺序，只展示数据中实际存在的分组。 */
@@ -11,6 +11,7 @@ export const WAREHOUSE_GROUP_ORDER = [
   '质控专用库',
   '急诊专库',
   '微生物库',
+  '输血科库',
   '检验科总库',
   '其他库房',
 ] as const;
@@ -24,6 +25,7 @@ export function warehouseGroupOf(location: string): string {
   if (location.includes('质控')) return '质控专用库';
   if (location.includes('急诊')) return '急诊专库';
   if (location.includes('微生物')) return '微生物库';
+  if (location.includes('输血')) return '输血科库';
   if (location.includes('总库')) return '检验科总库';
   return '其他库房';
 }
