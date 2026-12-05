@@ -26,6 +26,7 @@ import {
   Check,
   Layers,
 } from './MenuIcon';
+import { countedOptions } from '../utils/countedOptions';
 
 export interface RequisitionItem {
   code: string;
@@ -609,7 +610,7 @@ export const ReagentRequisitionManagementView: React.FC<{
   const [orders, setOrders] = useState<RequisitionOrder[]>(INITIAL_REQUISITION_ORDERS);
 
   // 2. 筛选状态 (严格匹配截图 image_827332b8.png: 当前库房、申领单号、编制日期、状态)
-  const [filterWarehouse, setFilterWarehouse] = useState<string>('生化库');
+  const [filterWarehouse, setFilterWarehouse] = useState<string>('全部库房');
   const [filterOrderNo, setFilterOrderNo] = useState<string>('');
   const [filterDateRange, setFilterDateRange] = useState<string>('2026-10-01 ~ 2026-10-31');
   const [filterStatus, setFilterStatus] = useState<string>('全部');
@@ -681,14 +682,16 @@ export const ReagentRequisitionManagementView: React.FC<{
     );
   };
 
+  // 库房筛选选项：由当前单据去重生成并带条数，只展示数据中实际出现的库房
+  const warehouseOptions = useMemo(() => {
+    return countedOptions(orders, (o) => o.warehouse);
+  }, [orders]);
+
   // 筛选过滤
   const filteredOrders = useMemo(() => {
     return orders.filter((o) => {
-      // 库房过滤
-      if (filterWarehouse !== '全部库房') {
-        const targetWarehouse = filterWarehouse.replace('库', '');
-        if (!o.warehouse.includes(targetWarehouse)) return false;
-      }
+      // 库房过滤：按单据实际库房精确匹配，不再用简称包含匹配
+      if (filterWarehouse !== '全部库房' && o.warehouse !== filterWarehouse) return false;
       // 单号/操作人搜索
       if (filterOrderNo.trim()) {
         const kw = filterOrderNo.trim().toLowerCase();
@@ -735,7 +738,7 @@ export const ReagentRequisitionManagementView: React.FC<{
     const nextOrderNum = 'N000000' + (orders.length + 1);
     setAddForm({
       orderNo: nextOrderNum,
-      warehouse: filterWarehouse === '全部库房' ? '生化组库房' : filterWarehouse.replace('库', '组库房'),
+      warehouse: filterWarehouse === '全部库房' ? '生化组库房' : filterWarehouse,
       targetWarehouse: '检验科总库',
       operator: '刘浩然技师',
       purpose: '急诊及门诊常规生化检测耗材周度申领',
@@ -1029,13 +1032,12 @@ export const ReagentRequisitionManagementView: React.FC<{
               onChange={(e) => setFilterWarehouse(e.target.value)}
               className="bg-white border border-slate-300 rounded px-2.5 py-1 text-xs text-slate-800 focus:outline-none focus:border-blue-500"
             >
-              <option value="生化库">生化库</option>
-              <option value="临检库">临检库</option>
-              <option value="免疫库">免疫库</option>
-              <option value="微生物库">微生物库</option>
-              <option value="急诊化验库">急诊化验库</option>
-              <option value="输血科">输血科</option>
-              <option value="全部库房">全部库房</option>
+              <option value="全部库房">全部库房 ({orders.length} 条)</option>
+              {warehouseOptions.map((option) => (
+                <option key={option.name} value={option.name}>
+                  {option.name} ({option.count} 条)
+                </option>
+              ))}
             </select>
           </div>
 

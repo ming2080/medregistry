@@ -38,6 +38,17 @@ import {
   Eye,
 } from './MenuIcon';
 import { UserProfile } from '../types/navigation';
+import { countedOptions } from '../utils/countedOptions';
+
+// 库房全名到库房 Key 的映射：新建需求单时按所选库房带出正确的 Key，避免筛选不到新单
+const WAREHOUSE_KEY_BY_NAME: Record<string, string> = {
+  '生化组库房': 'biochem',
+  '临检组库房': 'clin',
+  '免疫组库房': 'imm',
+  '微生物组库房': 'micro',
+  '输血科库房': 'blood',
+  '急诊化验库房': 'emerg',
+};
 import { ReagentInboundManagementView } from './ReagentInboundManagementView';
 import { ReagentRequisitionManagementView } from './ReagentRequisitionManagementView';
 import { ReagentTransferManagementView } from './ReagentTransferManagementView';
@@ -3838,7 +3849,7 @@ const ProcurementDemandSubView: React.FC<{
   showNotice: (m: string) => void;
 }> = ({ hospitalUnit, showNotice }) => {
   // Filter States matching screenshot
-  const [selectedWarehouse, setSelectedWarehouse] = useState<string>('生化库'); // "当前库房"
+  const [selectedWarehouse, setSelectedWarehouse] = useState<string>('全部'); // "当前库房"
   const [dateRange, setDateRange] = useState<string>('2026-10-01 ~ 2026-10-31'); // "需求日期"
   const [selectedStatus, setSelectedStatus] = useState<string>('全部'); // "状态"
   const [searchKeyword, setSearchKeyword] = useState<string>('');
@@ -3884,18 +3895,16 @@ const ProcurementDemandSubView: React.FC<{
     ],
   });
 
+  // 库房筛选选项：由当前需求单去重生成并带条数，只展示数据中实际出现的库房
+  const warehouseOptions = useMemo(() => {
+    return countedOptions(orders, (order) => order.warehouse);
+  }, [orders]);
+
   // Filtered Orders
   const filteredOrders = useMemo(() => {
     return orders.filter((order) => {
-      // 1. Warehouse filter
-      if (selectedWarehouse !== '全部') {
-        if (selectedWarehouse === '生化库' && order.warehouseKey !== 'biochem') return false;
-        if (selectedWarehouse === '临检库' && order.warehouseKey !== 'clin') return false;
-        if (selectedWarehouse === '免疫库' && order.warehouseKey !== 'imm') return false;
-        if (selectedWarehouse === '微生物库' && order.warehouseKey !== 'micro') return false;
-        if (selectedWarehouse === '输血科库' && order.warehouseKey !== 'blood') return false;
-        if (selectedWarehouse === '急诊化验库' && order.warehouseKey !== 'emerg') return false;
-      }
+      // 1. Warehouse filter：按单据实际库房精确匹配
+      if (selectedWarehouse !== '全部' && order.warehouse !== selectedWarehouse) return false;
 
       // 2. Status filter
       if (selectedStatus !== '全部' && order.status !== selectedStatus) {
@@ -3960,8 +3969,8 @@ const ProcurementDemandSubView: React.FC<{
     const nextNum = 'N000000' + (orders.length + 1);
     setFormState({
       orderNo: nextNum,
-      warehouse: selectedWarehouse === '全部' ? '生化组库房' : selectedWarehouse + '房',
-      warehouseKey: 'biochem',
+      warehouse: selectedWarehouse === '全部' ? '生化组库房' : selectedWarehouse,
+      warehouseKey: selectedWarehouse === '全部' ? 'biochem' : (WAREHOUSE_KEY_BY_NAME[selectedWarehouse] ?? 'biochem'),
       applicant: '魏明主管检验师',
       urgency: '正常',
       status: '登记',
@@ -4161,11 +4170,12 @@ const ProcurementDemandSubView: React.FC<{
               }}
               className="border border-slate-300 rounded px-2.5 py-1 text-xs bg-white text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500 font-medium"
             >
-              <option value="生化库">生化库</option>
-              <option value="临检库">临检库</option>
-              <option value="免疫库">免疫库</option>
-              <option value="微生物库">微生物库</option>
-              <option value="全部">全部库房</option>
+              <option value="全部">全部库房 ({orders.length} 条)</option>
+              {warehouseOptions.map((option) => (
+                <option key={option.name} value={option.name}>
+                  {option.name} ({option.count} 条)
+                </option>
+              ))}
             </select>
           </div>
 
