@@ -32,6 +32,7 @@ import {
   FolderOpen,
 } from './MenuIcon';
 import { warehouseGroupOf, warehouseOptionsMany } from '../utils/warehouseGroup';
+import { countedOptions } from '../utils/countedOptions';
 
 export interface TransferItem {
   code: string;
@@ -828,6 +829,12 @@ export const ReagentTransferManagementView: React.FC<{
     [orders],
   );
 
+  // 状态选项：由调拨单数据去重生成并带条数，不再写死状态列表
+  const statusSelectOptions = useMemo(
+    () => countedOptions(orders, (order) => order.status),
+    [orders],
+  );
+
   // 筛选后的单据列表
   const filteredOrders = useMemo(() => {
     return orders.filter(o => {
@@ -1174,11 +1181,12 @@ export const ReagentTransferManagementView: React.FC<{
             onChange={e => setFilterStatus(e.target.value)}
             className="border border-slate-300 rounded px-2.5 py-1 bg-white text-slate-800 focus:outline-hidden focus:border-blue-500 cursor-pointer min-w-[80px]"
           >
-            <option value="全部">全部</option>
-            <option value="登记">登记</option>
-            <option value="发送">发送</option>
-            <option value="在途">在途</option>
-            <option value="已入库">已入库</option>
+            <option value="全部">全部（{orders.length}）</option>
+            {statusSelectOptions.map((option) => (
+              <option key={option.name} value={option.name}>
+                {option.name}（{option.count}）
+              </option>
+            ))}
           </select>
         </div>
 

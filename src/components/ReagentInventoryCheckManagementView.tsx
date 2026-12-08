@@ -33,6 +33,7 @@ import {
   ShieldAlert,
 } from './MenuIcon';
 import { warehouseGroupOf, warehouseOptions } from '../utils/warehouseGroup';
+import { countedOptions } from '../utils/countedOptions';
 
 export interface CheckItem {
   code: string;
@@ -66,6 +67,12 @@ export interface InventoryCheckOrder {
   totalBookQty: number;
   totalActualQty: number;
 }
+
+// 盘点单状态下拉的显示文案，未在表中的状态直接显示状态名
+const STATUS_LABELS: Record<string, string> = {
+  登记: '登记 (待审核)',
+  审核: '审核 (已平账)',
+};
 
 // 候选试剂库 (供新增盘点快速引入)
 const REAGENT_CATALOG = [
@@ -800,6 +807,12 @@ export const ReagentInventoryCheckManagementView: React.FC<ReagentInventoryCheck
     [orders],
   );
 
+  // 状态选项：由盘点单数据去重生成并带条数，不再写死状态列表
+  const statusSelectOptions = useMemo(
+    () => countedOptions(orders, (order) => order.status),
+    [orders],
+  );
+
   // Filtered orders
   const filteredOrders = useMemo(() => {
     return orders.filter((order) => {
@@ -1172,9 +1185,12 @@ export const ReagentInventoryCheckManagementView: React.FC<ReagentInventoryCheck
                 }}
                 className="appearance-none bg-white border border-slate-300 rounded px-2.5 py-1 pr-6 text-slate-800 text-xs focus:outline-none focus:ring-1 focus:ring-blue-500"
               >
-                <option value="全部">全部</option>
-                <option value="登记">登记 (待审核)</option>
-                <option value="审核">审核 (已平账)</option>
+                <option value="全部">全部（{orders.length}）</option>
+                {statusSelectOptions.map((option) => (
+                  <option key={option.name} value={option.name}>
+                    {STATUS_LABELS[option.name] || option.name}（{option.count}）
+                  </option>
+                ))}
               </select>
               <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-1.5 top-2 pointer-events-none" />
             </div>
