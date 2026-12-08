@@ -105,6 +105,15 @@ export interface BoneMarrowItem {
   diagnosisResult: string; // 最终镜检诊断结论
 }
 
+/** 镜检状态在筛选下拉中的固定展示顺序，只展示数据中实际存在的状态。 */
+export const BONE_MARROW_STATUS_ORDER: BoneMarrowItem['status'][] = [
+  '未镜检',
+  '已镜检',
+  '已审签',
+  '未审核',
+  '已撤销',
+];
+
 export const INITIAL_BONE_MARROW_ITEMS: BoneMarrowItem[] = [
   {
     id: 'BM-20261030-01',

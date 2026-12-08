@@ -40,6 +40,10 @@ import {
   CellDifferential,
   CytochemicalStaining
 } from '../data/boneMarrowData';
+import {
+  boneMarrowStatusOptions,
+  boneMarrowDepartmentOptions,
+} from '../utils/boneMarrowFilterOptions';
 
 interface BoneMarrowWorkstationViewProps {
   user: UserProfile;
@@ -90,13 +94,20 @@ export const BoneMarrowWorkstationView: React.FC<BoneMarrowWorkstationViewProps>
   });
 
   // Filtered List
+  // 筛选下拉选项由标本数据去重生成并带条数，默认展示全部标本。
+  const statusOptions = useMemo(() => boneMarrowStatusOptions(items), [items]);
+  const departmentOptions = useMemo(
+    () => boneMarrowDepartmentOptions(items),
+    [items],
+  );
+
   const filteredItems = useMemo(() => {
     return items.filter(item => {
       // Status Filter
       if (statusFilter !== '全部' && item.status !== statusFilter) return false;
 
-      // Department Filter
-      if (departmentFilter !== '全部' && !item.department.includes(departmentFilter)) return false;
+      // Department Filter（选项即数据中的科室全称，按精确匹配筛选）
+      if (departmentFilter !== '全部' && item.department !== departmentFilter) return false;
 
       // Search Keyword
       if (searchKeyword.trim()) {
@@ -296,10 +307,12 @@ export const BoneMarrowWorkstationView: React.FC<BoneMarrowWorkstationViewProps>
                 onChange={e => setStatusFilter(e.target.value)}
                 className="bg-transparent font-medium text-slate-800 focus:outline-none cursor-pointer"
               >
-                <option value="全部">全部状态</option>
-                <option value="未镜检">未镜检</option>
-                <option value="已镜检">已镜检</option>
-                <option value="已审签">已审签</option>
+                <option value="全部">全部状态（{items.length}条）</option>
+                {statusOptions.map((option) => (
+                  <option key={option.name} value={option.name}>
+                    {option.name}（{option.count}条）
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -312,12 +325,12 @@ export const BoneMarrowWorkstationView: React.FC<BoneMarrowWorkstationViewProps>
                 onChange={e => setDepartmentFilter(e.target.value)}
                 className="bg-transparent font-medium text-slate-800 focus:outline-none cursor-pointer"
               >
-                <option value="全部">全部科室</option>
-                <option value="血液内科">血液内科</option>
-                <option value="肿瘤科">肿瘤科</option>
-                <option value="肾内科">肾内科</option>
-                <option value="风湿免疫科">风湿免疫科</option>
-                <option value="感染科">感染科</option>
+                <option value="全部">全部科室（{items.length}条）</option>
+                {departmentOptions.map((option) => (
+                  <option key={option.name} value={option.name}>
+                    {option.name}（{option.count}条）
+                  </option>
+                ))}
               </select>
             </div>
 
