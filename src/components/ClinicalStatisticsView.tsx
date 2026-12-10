@@ -27,6 +27,12 @@ import { PaginationBar } from './PaginationBar';
 import { getTotalPages, paginateRows } from '../utils/pagination';
 import { buildDistributionBars } from '../utils/distributionChart';
 import {
+  statisticsRowDepartment,
+  statisticsRowSample,
+  statisticsDepartmentOptions,
+  statisticsSampleOptions,
+} from '../utils/statisticsFilterOptions';
+import {
   STATISTICS_TREE_CATEGORIES,
   DISTRIBUTION_COUNT_FIELDS,
   CATEGORY_DATA_MAP,
@@ -107,26 +113,32 @@ export const ClinicalStatisticsView: React.FC<ClinicalStatisticsViewProps> = ({
     return currentCategoryConfig.title;
   }, [selectedSubItemId, currentCategoryConfig]);
 
+  // 科室/标本筛选下拉选项由当前分类的明细行数据去重生成并带条数，
+  // 切换分类后选项随之变化；无科室/标本字段的分类只剩「全部」一项，
+  // 不再出现选了却筛不出结果的写死选项。
+  const departmentOptions = useMemo(
+    () => statisticsDepartmentOptions(currentCategoryConfig.rows || []),
+    [currentCategoryConfig]
+  );
+  const sampleOptions = useMemo(
+    () => statisticsSampleOptions(currentCategoryConfig.rows || []),
+    [currentCategoryConfig]
+  );
+
   // Filtered rows for current category
   const filteredRows = useMemo(() => {
     const rawRows = currentCategoryConfig.rows || [];
     return rawRows.filter(row => {
       // Department filter
       if (filterDepartment !== 'all') {
-        const deptStr = String(
-          row.department || row.dept || row.depts || row.mainDepts || ''
-        );
-        if (!deptStr.includes(filterDepartment)) {
+        if (!statisticsRowDepartment(row).includes(filterDepartment)) {
           return false;
         }
       }
 
       // Sample type filter
       if (filterSampleType !== 'all') {
-        const sampleStr = String(
-          row.sampleType || row.sampleOrigin || row.sampleName || ''
-        );
-        if (!sampleStr.includes(filterSampleType)) {
+        if (!statisticsRowSample(row).includes(filterSampleType)) {
           return false;
         }
       }
@@ -174,6 +186,10 @@ export const ClinicalStatisticsView: React.FC<ClinicalStatisticsViewProps> = ({
   const handleSelectCategory = (itemId: string, itemLabel: string) => {
     setSelectedSubItemId(itemId);
     setCurrentPage(1);
+    // 筛选值属于上一个分类的数据，切换分类时一并重置，否则残留的选项值
+    // 在新分类的下拉里不存在，下拉显示空白且可能筛出 0 条
+    setFilterDepartment('all');
+    setFilterSampleType('all');
     setSearchKeyword('');
     triggerAction(`已切换至: ${itemLabel}，表格数据已同步更新`);
   };
@@ -512,14 +528,14 @@ export const ClinicalStatisticsView: React.FC<ClinicalStatisticsViewProps> = ({
                   onChange={e => setFilterDepartment(e.target.value)}
                   className="bg-white border border-slate-300 rounded px-2 py-1 text-slate-700 text-xs focus:outline-none focus:border-sky-500"
                 >
-                  <option value="all">全部科室</option>
-                  <option value="内科">内科</option>
-                  <option value="呼吸">呼吸内科</option>
-                  <option value="急诊">急诊科</option>
-                  <option value="心血管">心血管内科</option>
-                  <option value="神经">神经内科</option>
-                  <option value="ICU">重症医学科(ICU)</option>
-                  <option value="健康管理">健康管理中心</option>
+                  <option value="all">
+                    全部科室（{(currentCategoryConfig.rows || []).length}条）
+                  </option>
+                  {departmentOptions.map(option => (
+                    <option key={option.name} value={option.name}>
+                      {option.name}（{option.count}条）
+                    </option>
+                  ))}
                 </select>
               </div>
 
@@ -531,11 +547,14 @@ export const ClinicalStatisticsView: React.FC<ClinicalStatisticsViewProps> = ({
                   onChange={e => setFilterSampleType(e.target.value)}
                   className="bg-white border border-slate-300 rounded px-2 py-1 text-slate-700 text-xs focus:outline-none focus:border-sky-500"
                 >
-                  <option value="all">全部标本</option>
-                  <option value="血液">血液/血清</option>
-                  <option value="痰液">痰液</option>
-                  <option value="尿液">尿液</option>
-                  <option value="脑脊液">脑脊液</option>
+                  <option value="all">
+                    全部标本（{(currentCategoryConfig.rows || []).length}条）
+                  </option>
+                  {sampleOptions.map(option => (
+                    <option key={option.name} value={option.name}>
+                      {option.name}（{option.count}条）
+                    </option>
+                  ))}
                 </select>
               </div>
 
