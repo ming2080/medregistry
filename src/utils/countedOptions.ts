@@ -51,3 +51,39 @@ export function countedSplitOptions<T>(
     count: items.filter((item) => getValue(item).includes(name)).length,
   }));
 }
+
+export interface CountedOptionWithDetail extends CountedOption {
+  /** 该值下出现过的明细值（按首次出现顺序去重），如该检验单元用过的仪器 */
+  details: string[];
+}
+
+/**
+ * 由数据去重生成带条数、带明细的下拉选项：按首次出现顺序排列；条数为该值
+ * 出现的行数；明细为该值下出现过的去重明细值，供选项标签保留原写死标签
+ * 里的补充信息（如检验单元选项附带用过的仪器）。
+ */
+export function countedOptionsWithDetail<T>(
+  items: readonly T[],
+  getValue: (item: T) => string,
+  getDetail: (item: T) => string,
+): CountedOptionWithDetail[] {
+  const groups = new Map<string, { count: number; details: string[] }>();
+  items.forEach((item) => {
+    const value = getValue(item);
+    const detail = getDetail(item).trim();
+    let group = groups.get(value);
+    if (!group) {
+      group = { count: 0, details: [] };
+      groups.set(value, group);
+    }
+    group.count += 1;
+    if (detail && !group.details.includes(detail)) {
+      group.details.push(detail);
+    }
+  });
+  return Array.from(groups.entries()).map(([name, group]) => ({
+    name,
+    count: group.count,
+    details: group.details,
+  }));
+}

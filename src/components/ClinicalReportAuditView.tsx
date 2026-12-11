@@ -26,6 +26,12 @@ import {
 } from './MenuIcon';
 import { UserProfile } from '../types/navigation';
 import { OutpatientPrintSettingsModal } from './OutpatientPrintSettingsModal';
+import {
+  auditUnitOptions,
+  auditStatusOptions,
+  auditUnitOptionLabel,
+  auditStatusOptionLabel,
+} from '../utils/auditFilterOptions';
 
 export interface AuditReportItem {
   id: string;
@@ -391,6 +397,11 @@ export const ClinicalReportAuditView: React.FC<ClinicalReportAuditViewProps> = (
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [showReportModal, setShowReportModal] = useState<boolean>(false);
 
+  // 筛选下拉选项：由报告数据去重生成并带条数，不再写死选项列表；
+  // 「手工」伪选项已去掉，选「手工检验单元」与原来选「手工」筛出的结果相同。
+  const unitOptions = useMemo(() => auditUnitOptions(reports), [reports]);
+  const statusOptions = useMemo(() => auditStatusOptions(reports), [reports]);
+
   // Active Report
   const activeReport = useMemo(() => {
     return reports.find((r) => r.id === selectedReportId) || reports[0];
@@ -399,8 +410,8 @@ export const ClinicalReportAuditView: React.FC<ClinicalReportAuditViewProps> = (
   // Filtered reports
   const filteredReports = useMemo(() => {
     return reports.filter((r) => {
-      if (selectedUnit !== '全部' && !r.testUnit.includes(selectedUnit) && selectedUnit !== '手工' && r.testUnit !== selectedUnit) {
-        if (selectedUnit === '手工' && !r.testUnit.includes('手工')) return false;
+      if (selectedUnit !== '全部' && r.testUnit !== selectedUnit) {
+        return false;
       }
       if (selectedStatus !== '全部' && r.status !== selectedStatus) {
         return false;
@@ -548,11 +559,12 @@ export const ClinicalReportAuditView: React.FC<ClinicalReportAuditViewProps> = (
                 onChange={(e) => setSelectedUnit(e.target.value)}
                 className="h-8 px-2.5 bg-slate-50 border border-slate-300 rounded text-slate-800 text-xs focus:ring-1 focus:ring-sky-500 focus:bg-white transition-colors"
               >
-                <option value="全部">全部单元</option>
-                <option value="手工">手工检验单元</option>
-                <option value="生化流水线单元">生化流水线(Cobas 8000)</option>
-                <option value="免疫发光单元">免疫发光(Alinity i)</option>
-                <option value="血凝检验单元">血凝工作站(CS-5100)</option>
+                <option value="全部">全部单元（{reports.length} 条）</option>
+                {unitOptions.map((opt) => (
+                  <option key={opt.name} value={opt.name}>
+                    {auditUnitOptionLabel(opt)}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -564,10 +576,12 @@ export const ClinicalReportAuditView: React.FC<ClinicalReportAuditViewProps> = (
                 onChange={(e) => setSelectedStatus(e.target.value)}
                 className="h-8 px-2.5 bg-slate-50 border border-slate-300 rounded text-slate-800 text-xs focus:ring-1 focus:ring-sky-500 focus:bg-white transition-colors"
               >
-                <option value="全部">全部状态</option>
-                <option value="待审">待审 (待医师复核)</option>
-                <option value="已审">已审 (已通过初审)</option>
-                <option value="已发">已发 (已发布)</option>
+                <option value="全部">全部状态（{reports.length} 条）</option>
+                {statusOptions.map((opt) => (
+                  <option key={opt.name} value={opt.name}>
+                    {auditStatusOptionLabel(opt)}
+                  </option>
+                ))}
               </select>
             </div>
 
