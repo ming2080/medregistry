@@ -85,6 +85,21 @@ export const SpecimenPackingView: React.FC<SpecimenPackingViewProps> = ({
     return { totalPacks, packedCount, deliveredCount, totalTubes };
   }, [packages, details]);
 
+  // 状态页签由包批次数据去重生成并带条数
+  const statusTabs = useMemo(() => {
+    const counts = new Map<string, number>();
+    packages.forEach((pkg) => counts.set(pkg.status, (counts.get(pkg.status) || 0) + 1));
+    return [
+      { value: 'all', label: '全部批次', count: packages.length, activeClass: 'text-slate-900' },
+      ...Array.from(counts.entries()).map(([value, count]) => ({
+        value,
+        label: value,
+        count,
+        activeClass: value === '已打包' ? 'text-sky-700' : value === '已送检' ? 'text-emerald-700' : 'text-slate-900',
+      })),
+    ];
+  }, [packages]);
+
   // 过滤后的包列表
   const filteredPackages = useMemo(() => {
     return packages.filter((pkg) => {
@@ -266,36 +281,19 @@ export const SpecimenPackingView: React.FC<SpecimenPackingViewProps> = ({
 
             {/* 状态分类切换 */}
             <div className="flex items-center gap-1 border border-slate-200 rounded-md p-0.5 bg-slate-50">
-              <button
-                onClick={() => setStatusFilter('all')}
-                className={`px-2.5 py-0.5 rounded text-xs transition-colors ${
-                  statusFilter === 'all'
-                    ? 'bg-white text-slate-900 font-bold shadow-2xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                全部批次
-              </button>
-              <button
-                onClick={() => setStatusFilter('已打包')}
-                className={`px-2.5 py-0.5 rounded text-xs transition-colors ${
-                  statusFilter === '已打包'
-                    ? 'bg-white text-sky-700 font-bold shadow-2xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                已打包 ({metrics.packedCount})
-              </button>
-              <button
-                onClick={() => setStatusFilter('已送检')}
-                className={`px-2.5 py-0.5 rounded text-xs transition-colors ${
-                  statusFilter === '已送检'
-                    ? 'bg-white text-emerald-700 font-bold shadow-2xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                已送检 ({metrics.deliveredCount})
-              </button>
+              {statusTabs.map((tab) => (
+                <button
+                  key={tab.value}
+                  onClick={() => setStatusFilter(tab.value)}
+                  className={`px-2.5 py-0.5 rounded text-xs transition-colors ${
+                    statusFilter === tab.value
+                      ? `bg-white ${tab.activeClass} font-bold shadow-2xs`
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {tab.label} ({tab.count})
+                </button>
+              ))}
             </div>
 
             {/* 快速搜索框 */}

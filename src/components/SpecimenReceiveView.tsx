@@ -269,13 +269,20 @@ export const SpecimenReceiveView: React.FC<SpecimenReceiveViewProps> = ({
     triggerAction(`未识别的条码或送检批次号: ${query}`);
   };
 
+  // 申请医院选项由签收记录的送检医院去重生成并带条数
+  const hospitalOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    receivedHistory.forEach((item) =>
+      counts.set(item.sendHospital, (counts.get(item.sendHospital) || 0) + 1)
+    );
+    return Array.from(counts.entries()).map(([value, count]) => ({ value, count }));
+  }, [receivedHistory]);
+
   // Filtered History
   const filteredHistory = useMemo(() => {
     return receivedHistory.filter((item) => {
       const matchHospital =
-        selectedHospital === '全部医院' ||
-        selectedHospital === '中心医院' ||
-        item.sendHospital.includes(selectedHospital);
+        selectedHospital === '全部医院' || item.sendHospital === selectedHospital;
 
       const matchSearch =
         !historySearchTerm ||
@@ -642,11 +649,12 @@ export const SpecimenReceiveView: React.FC<SpecimenReceiveViewProps> = ({
                   onChange={(e) => setSelectedHospital(e.target.value)}
                   className="bg-white border border-slate-300 rounded px-2 py-1 text-xs text-slate-700 focus:outline-none focus:ring-1 focus:ring-sky-500"
                 >
-                  <option value="全部医院">全部医院</option>
-                  <option value="中心医院">中心医院 (总院/东院)</option>
-                  <option value="妇幼保健院">市妇幼保健院分院</option>
-                  <option value="急救中心">市急救中心转运站</option>
-                  <option value="康复医疗">市康复医疗院区</option>
+                  <option value="全部医院">全部医院 ({receivedHistory.length})</option>
+                  {hospitalOptions.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.value} ({opt.count})
+                    </option>
+                  ))}
                 </select>
               </div>
 

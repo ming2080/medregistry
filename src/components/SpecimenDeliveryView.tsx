@@ -97,6 +97,13 @@ export const SpecimenDeliveryView: React.FC<SpecimenDeliveryViewProps> = ({
     return { totalBatches, deliveredCount, receivedCount, totalTubes };
   }, [batches, details]);
 
+  // 状态筛选选项由送检批次数据去重生成并带条数
+  const statusOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    batches.forEach((b) => counts.set(b.status, (counts.get(b.status) || 0) + 1));
+    return Array.from(counts.entries()).map(([value, count]) => ({ value, count }));
+  }, [batches]);
+
   // 过滤后的送检批次列表
   const filteredBatches = useMemo(() => {
     return batches.filter((item) => {
@@ -309,9 +316,12 @@ export const SpecimenDeliveryView: React.FC<SpecimenDeliveryViewProps> = ({
                 onChange={(e) => setStatusFilter(e.target.value)}
                 className="bg-transparent font-medium text-slate-900 focus:outline-none cursor-pointer"
               >
-                <option value="all">所有状态</option>
-                <option value="已送检">已送检</option>
-                <option value="已接收">已接收</option>
+                <option value="all">所有状态 ({batches.length})</option>
+                {statusOptions.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.value} ({opt.count})
+                  </option>
+                ))}
               </select>
             </div>
 
