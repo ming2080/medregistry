@@ -81,6 +81,13 @@ export const TubeTypeDictionaryView: React.FC<TubeTypeDictionaryViewProps> = ({
     triggerAction('已清空查询条件');
   };
 
+  // 状态筛选选项由试管类型数据去重生成并带条数，启停切换后条数随之更新
+  const statusOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    tubes.forEach((item) => counts.set(item.status, (counts.get(item.status) || 0) + 1));
+    return Array.from(counts.entries()).map(([value, count]) => ({ value, count }));
+  }, [tubes]);
+
   // Filtered dataset
   const filteredTubes = useMemo(() => {
     return tubes.filter((item) => {
@@ -392,9 +399,12 @@ export const TubeTypeDictionaryView: React.FC<TubeTypeDictionaryViewProps> = ({
               }}
               className="h-7 px-2 bg-white border border-slate-300 rounded text-xs text-slate-700 outline-hidden"
             >
-              <option value="all">全部状态</option>
-              <option value="启用">启用</option>
-              <option value="停用">停用</option>
+              <option value="all">全部状态 ({tubes.length})</option>
+              {statusOptions.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.value} ({opt.count})
+                </option>
+              ))}
             </select>
           </div>
 

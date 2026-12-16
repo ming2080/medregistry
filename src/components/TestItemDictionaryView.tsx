@@ -75,6 +75,13 @@ export const TestItemDictionaryView: React.FC<TestItemDictionaryViewProps> = ({
     notes: '',
   });
 
+  // 项目分类选项由检验项目数据去重生成并带条数，新增项目后分类与条数随之更新
+  const categoryOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    items.forEach((item) => counts.set(item.category, (counts.get(item.category) || 0) + 1));
+    return Array.from(counts.entries()).map(([value, count]) => ({ value, count }));
+  }, [items]);
+
   // Filtered dataset
   const filteredItems = useMemo(() => {
     return items.filter((item) => {
@@ -407,15 +414,18 @@ export const TestItemDictionaryView: React.FC<TestItemDictionaryViewProps> = ({
             <span className="text-slate-600 font-medium whitespace-nowrap">项目分类:</span>
             <select
               value={filterCategory}
-              onChange={(e) => setFilterCategory(e.target.value)}
+              onChange={(e) => {
+                setFilterCategory(e.target.value);
+                setCurrentPage(1);
+              }}
               className="bg-white border border-slate-300 rounded px-2 py-1 text-xs focus:ring-1 focus:ring-sky-500 focus:border-sky-500 min-w-[110px] outline-none"
             >
-              <option value="all">全部分类</option>
-              <option value="临检">临检</option>
-              <option value="生化">生化</option>
-              <option value="免疫">免疫</option>
-              <option value="凝血">凝血</option>
-              <option value="微生物">微生物</option>
+              <option value="all">全部分类 ({items.length})</option>
+              {categoryOptions.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.value} ({opt.count})
+                </option>
+              ))}
             </select>
           </div>
 
