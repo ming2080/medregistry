@@ -27,6 +27,7 @@ import {
   INITIAL_GRAPHIC_TEMPLATE_MAPPINGS
 } from '../data/graphicReportTemplateData';
 import { UserProfile } from '../types/navigation';
+import { countedOptions } from '../utils/countedOptions';
 
 interface GraphicReportTemplateManagementViewProps {
   user?: UserProfile;
@@ -65,6 +66,16 @@ export const GraphicReportTemplateManagementView: React.FC<GraphicReportTemplate
     paperSize: 'A4 竖向',
     status: '启用' as '启用' | '停用',
   });
+
+  // 单位与状态筛选选项由模板映射数据去重生成并带条数，新增/删除/启停后随之更新
+  const hospitalUnitOptions = useMemo(
+    () => countedOptions(mappings, (item) => item.hospitalUnit),
+    [mappings]
+  );
+  const statusOptions = useMemo(
+    () => countedOptions(mappings, (item) => item.status),
+    [mappings]
+  );
 
   // Filtered List
   const filteredMappings = useMemo(() => {
@@ -198,11 +209,12 @@ export const GraphicReportTemplateManagementView: React.FC<GraphicReportTemplate
                 }}
                 className="bg-transparent font-bold text-slate-800 focus:outline-none cursor-pointer"
               >
-                <option value="中心医院">中心医院</option>
-                <option value="大连医科大学附属第二医院">大连医科大学附属第二医院</option>
-                <option value="东院区">东院区</option>
-                <option value="第一分院">第一分院</option>
-                <option value="全部">全部单位</option>
+                {hospitalUnitOptions.map((opt) => (
+                  <option key={opt.name} value={opt.name}>
+                    {opt.name} ({opt.count})
+                  </option>
+                ))}
+                <option value="全部">全部单位 ({mappings.length})</option>
               </select>
             </div>
 
@@ -232,9 +244,12 @@ export const GraphicReportTemplateManagementView: React.FC<GraphicReportTemplate
                 }}
                 className="bg-transparent font-medium text-slate-700 focus:outline-none cursor-pointer"
               >
-                <option value="全部">全部状态</option>
-                <option value="启用">启用</option>
-                <option value="停用">停用</option>
+                <option value="全部">全部状态 ({mappings.length})</option>
+                {statusOptions.map((opt) => (
+                  <option key={opt.name} value={opt.name}>
+                    {opt.name} ({opt.count})
+                  </option>
+                ))}
               </select>
             </div>
 

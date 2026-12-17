@@ -9,6 +9,7 @@ import {
   INITIAL_AST_QC_LIST,
 } from '../data/microbiologyAstQcData';
 import { UserProfile } from '../types/navigation';
+import { countedOptions } from '../utils/countedOptions';
 import {
   Search,
   RefreshCw,
@@ -98,6 +99,10 @@ export const MicrobiologyAstQcView: React.FC<MicrobiologyAstQcViewProps> = ({
     triggerAction(msg);
     setTimeout(() => setToastMessage(null), 3000);
   };
+
+  // 状态与类别筛选选项由质控单数据去重生成并带条数，登记/完成/撤销后条数随之更新
+  const statusOptions = countedOptions(astQcList, (item) => item.status);
+  const categoryOptions = countedOptions(astQcList, (item) => item.category);
 
   // Filtered List
   const filteredList = astQcList.filter((item) => {
@@ -386,11 +391,12 @@ export const MicrobiologyAstQcView: React.FC<MicrobiologyAstQcViewProps> = ({
                 }}
                 className="px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-md focus:outline-hidden focus:ring-1 focus:ring-sky-500 font-medium text-slate-800"
               >
-                <option value="全部">全部状态</option>
-                <option value="已登记">已登记</option>
-                <option value="质控中">质控中</option>
-                <option value="已完成">已完成</option>
-                <option value="失控">失控</option>
+                <option value="全部">全部状态 ({astQcList.length})</option>
+                {statusOptions.map((opt) => (
+                  <option key={opt.name} value={opt.name}>
+                    {opt.name} ({opt.count})
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -405,10 +411,12 @@ export const MicrobiologyAstQcView: React.FC<MicrobiologyAstQcViewProps> = ({
                 }}
                 className="px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-md focus:outline-hidden focus:ring-1 focus:ring-sky-500 font-medium text-slate-800"
               >
-                <option value="全部">全部类别</option>
-                <option value="鉴定质控">鉴定质控</option>
-                <option value="药敏质控">药敏质控</option>
-                <option value="综合质控">综合质控</option>
+                <option value="全部">全部类别 ({astQcList.length})</option>
+                {categoryOptions.map((opt) => (
+                  <option key={opt.name} value={opt.name}>
+                    {opt.name} ({opt.count})
+                  </option>
+                ))}
               </select>
             </div>
 

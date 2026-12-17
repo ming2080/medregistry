@@ -7,6 +7,7 @@ import {
   INITIAL_MICROBIOLOGY_NOTIFICATIONS,
 } from '../data/microbiologyNotificationData';
 import { UserProfile } from '../types/navigation';
+import { countedOptions } from '../utils/countedOptions';
 import {
   Search,
   RefreshCw,
@@ -88,6 +89,15 @@ export const MicrobiologyNotificationView: React.FC<MicrobiologyNotificationView
     setToastMessage(msg);
     triggerAction(msg);
     setTimeout(() => setToastMessage(null), 3000);
+  };
+
+  // 状态与类型筛选选项由通知数据去重生成并带条数，处理状态变更后条数随之更新；
+  // 类型标签保留原写死下拉里的补充说明
+  const statusOptions = countedOptions(notifications, (item) => item.status);
+  const typeOptions = countedOptions(notifications, (item) => item.type);
+  const typeLabels: Record<string, string> = {
+    多重耐药: '多重耐药 (MDRO)',
+    传染病: '法定传染病',
   };
 
   // Filtered Notifications
@@ -318,11 +328,12 @@ export const MicrobiologyNotificationView: React.FC<MicrobiologyNotificationView
                 }}
                 className="px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-md focus:outline-hidden focus:ring-1 focus:ring-sky-500 font-medium text-slate-800"
               >
-                <option value="全部">全部状态</option>
-                <option value="待处理">待处理</option>
-                <option value="已通知">已通知</option>
-                <option value="已反馈">已反馈</option>
-                <option value="已忽略">已忽略</option>
+                <option value="全部">全部状态 ({notifications.length})</option>
+                {statusOptions.map((opt) => (
+                  <option key={opt.name} value={opt.name}>
+                    {opt.name} ({opt.count})
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -337,11 +348,12 @@ export const MicrobiologyNotificationView: React.FC<MicrobiologyNotificationView
                 }}
                 className="px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-md focus:outline-hidden focus:ring-1 focus:ring-sky-500 font-medium text-slate-800"
               >
-                <option value="全部">全部类型</option>
-                <option value="多重耐药">多重耐药 (MDRO)</option>
-                <option value="危急值">危急值</option>
-                <option value="传染病">法定传染病</option>
-                <option value="院感预警">院感预警</option>
+                <option value="全部">全部类型 ({notifications.length})</option>
+                {typeOptions.map((opt) => (
+                  <option key={opt.name} value={opt.name}>
+                    {typeLabels[opt.name] ?? opt.name} ({opt.count})
+                  </option>
+                ))}
               </select>
             </div>
 
