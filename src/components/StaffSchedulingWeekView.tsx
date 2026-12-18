@@ -33,6 +33,31 @@ import {
   HelpCircle as Info
 } from './MenuIcon';
 import { UserProfile } from '../types/navigation';
+import { SHIFT_TYPES } from '../data/staffSchedulingData';
+import {
+  AVAILABLE_WEEKS,
+  CURRENT_WEEK_INDEX,
+  MIN_NIGHT_SHIFT_STAFF,
+  SCHEDULING_TODAY,
+  WEEKLY_OVERTIME_THRESHOLD_HOURS,
+  WORKSTATION_OPTIONS,
+} from '../data/staffSchedulingConfig';
+import type {
+  ShiftTypeMeta,
+  StaffShiftRecord,
+  StaffWeekScheduleItem,
+} from '../types/staffScheduling';
+import { countedOptions } from '../utils/countedOptions';
+import {
+  buildShiftFilterOptions,
+  buildWeekDays,
+  computeDayShiftStats,
+  computeWeeklySchedulingSummary,
+  getStaffWeeklySummary as summarizeStaffWeek,
+} from '../utils/staffSchedulingSummary';
+
+export { SHIFT_TYPES, WORKSTATION_OPTIONS };
+export type { ShiftTypeMeta, StaffWeekScheduleItem };
 
 export interface StaffWeekScheduleProps {
   user: UserProfile;
@@ -40,155 +65,6 @@ export interface StaffWeekScheduleProps {
   onSwitchMode?: (mode: 'month' | 'week') => void;
   currentYear?: string;
   currentMonth?: number;
-}
-
-// 班次定义元数据
-export interface ShiftTypeMeta {
-  code: string;
-  name: string;
-  timeSlot: string;
-  hours: number;
-  colorClass: string;
-  badgeBg: string;
-  borderColor: string;
-  textColor: string;
-  icon: string;
-  category: 'day' | 'evening' | 'night' | 'duty' | 'rest' | 'qc';
-}
-
-export const SHIFT_TYPES: Record<string, ShiftTypeMeta> = {
-  '白班': {
-    code: 'D1',
-    name: '白班',
-    timeSlot: '08:00~17:00',
-    hours: 8,
-    colorClass: 'emerald',
-    badgeBg: 'bg-emerald-50 text-emerald-800 border-emerald-200',
-    borderColor: 'border-emerald-300',
-    textColor: 'text-emerald-700',
-    icon: '☀️',
-    category: 'day',
-  },
-  '早班': {
-    code: 'M1',
-    name: '早班',
-    timeSlot: '07:30~15:30',
-    hours: 7.5,
-    colorClass: 'teal',
-    badgeBg: 'bg-teal-50 text-teal-800 border-teal-200',
-    borderColor: 'border-teal-300',
-    textColor: 'text-teal-700',
-    icon: '🌅',
-    category: 'day',
-  },
-  '中班': {
-    code: 'A1',
-    name: '中班',
-    timeSlot: '15:30~23:00',
-    hours: 7,
-    colorClass: 'amber',
-    badgeBg: 'bg-amber-50 text-amber-800 border-amber-200',
-    borderColor: 'border-amber-300',
-    textColor: 'text-amber-700',
-    icon: '🌇',
-    category: 'evening',
-  },
-  '小夜班': {
-    code: 'N1',
-    name: '小夜班',
-    timeSlot: '17:30~23:30',
-    hours: 6,
-    colorClass: 'sky',
-    badgeBg: 'bg-sky-50 text-sky-800 border-sky-200',
-    borderColor: 'border-sky-300',
-    textColor: 'text-sky-700',
-    icon: '🌙',
-    category: 'evening',
-  },
-  '大夜班': {
-    code: 'N2',
-    name: '大夜班',
-    timeSlot: '23:00~08:30',
-    hours: 9,
-    colorClass: 'indigo',
-    badgeBg: 'bg-indigo-50 text-indigo-900 border-indigo-200',
-    borderColor: 'border-indigo-300',
-    textColor: 'text-indigo-800',
-    icon: '🌌',
-    category: 'night',
-  },
-  '急查值班': {
-    code: 'ED',
-    name: '急查值班',
-    timeSlot: '17:00~08:30',
-    hours: 14.5,
-    colorClass: 'rose',
-    badgeBg: 'bg-rose-50 text-rose-800 border-rose-200',
-    borderColor: 'border-rose-300',
-    textColor: 'text-rose-700',
-    icon: '🚨',
-    category: 'duty',
-  },
-  '质控专责': {
-    code: 'QC',
-    name: '质控专责',
-    timeSlot: '08:00~17:00',
-    hours: 8,
-    colorClass: 'purple',
-    badgeBg: 'bg-purple-50 text-purple-800 border-purple-200',
-    borderColor: 'border-purple-300',
-    textColor: 'text-purple-700',
-    icon: '🔬',
-    category: 'qc',
-  },
-  '轮休': {
-    code: 'OFF',
-    name: '轮休',
-    timeSlot: '全天公休',
-    hours: 0,
-    colorClass: 'slate',
-    badgeBg: 'bg-slate-100 text-slate-500 border-slate-200',
-    borderColor: 'border-slate-200',
-    textColor: 'text-slate-400',
-    icon: '☕',
-    category: 'rest',
-  },
-};
-
-// 工位/工作台选项
-export const WORKSTATION_OPTIONS = [
-  '临床生化流水线 (AU5800/Cobas8000)',
-  '免疫发光区 (Centaur/Architect)',
-  '急诊临检1号台 (XN-9000/全自动血沉)',
-  '急诊尿沉渣镜检工作站',
-  '微生物接种与药敏培养室',
-  '质谱鉴定与分子PCR实验室',
-  '门诊采血1-4号服务窗口',
-  '危急值复核与室内质控专岗',
-  '全科总值班与突发应急岗',
-];
-
-// 医务人员周排班信息
-export interface StaffWeekScheduleItem {
-  id: string;
-  code: string;
-  name: string;
-  gender: '男' | '女';
-  department: string;
-  title: string;
-  roleTag: '科主任' | '组长' | '骨干' | '带教' | '常规' | '规培';
-  phone: string;
-  // 7天的排班记录: key为 "YYYY-MM-DD"
-  shifts: Record<
-    string,
-    {
-      shiftName: string;
-      workstation: string;
-      role?: '主班' | '副班' | '备班' | '带教';
-      note?: string;
-      isModified?: boolean;
-    }
-  >;
 }
 
 // 模拟科室医生与技师
@@ -423,22 +299,6 @@ const INITIAL_STAFF_WEEK_DATA: StaffWeekScheduleItem[] = [
   },
 ];
 
-// 周信息定义
-interface WeekOption {
-  weekNum: number;
-  label: string;
-  startDate: string;
-  endDate: string;
-  isCurrent?: boolean;
-}
-
-const AVAILABLE_WEEKS: WeekOption[] = [
-  { weekNum: 43, label: '第43周 (10月19日 ~ 10月25日)', startDate: '2026-10-19', endDate: '2026-10-25' },
-  { weekNum: 44, label: '第44周 (10月26日 ~ 11月01日) · [本周]', startDate: '2026-10-26', endDate: '2026-11-01', isCurrent: true },
-  { weekNum: 45, label: '第45周 (11月02日 ~ 11月08日)', startDate: '2026-11-02', endDate: '2026-11-08' },
-  { weekNum: 46, label: '第46周 (11月09日 ~ 11月15日)', startDate: '2026-11-09', endDate: '2026-11-15' },
-];
-
 export const StaffSchedulingWeekView: React.FC<StaffWeekScheduleProps> = ({
   user,
   triggerAction,
@@ -447,7 +307,7 @@ export const StaffSchedulingWeekView: React.FC<StaffWeekScheduleProps> = ({
   currentMonth = 10,
 }) => {
   // 当前选中的周
-  const [selectedWeekIndex, setSelectedWeekIndex] = useState<number>(1); // 默认第44周 [本周]
+  const [selectedWeekIndex, setSelectedWeekIndex] = useState<number>(CURRENT_WEEK_INDEX); // 默认选中本周
   const currentWeek = AVAILABLE_WEEKS[selectedWeekIndex];
 
   // 筛选状态
@@ -462,12 +322,7 @@ export const StaffSchedulingWeekView: React.FC<StaffWeekScheduleProps> = ({
   const [editingCell, setEditingCell] = useState<{
     staff: StaffWeekScheduleItem;
     date: string;
-    shiftInfo: {
-      shiftName: string;
-      workstation: string;
-      role?: '主班' | '副班' | '备班' | '带教';
-      note?: string;
-    };
+    shiftInfo: StaffShiftRecord;
   } | null>(null);
 
   const [isSwapModalOpen, setIsSwapModalOpen] = useState(false);
@@ -485,40 +340,7 @@ export const StaffSchedulingWeekView: React.FC<StaffWeekScheduleProps> = ({
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
 
   // 计算本周的7天日期数组
-  const weekDays = useMemo(() => {
-    const list: Array<{
-      dateStr: string;
-      monthDay: string;
-      dayOfWeek: string;
-      isToday: boolean;
-      isWeekend: boolean;
-    }> = [];
-
-    const start = new Date(currentWeek.startDate);
-    const dayNames = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
-    const todayStr = '2026-10-30'; // 今日设为 10月30日 周五
-
-    for (let i = 0; i < 7; i++) {
-      const d = new Date(start);
-      d.setDate(start.getDate() + i);
-      const y = d.getFullYear();
-      const m = String(d.getMonth() + 1).padStart(2, '0');
-      const day = String(d.getDate()).padStart(2, '0');
-      const dateStr = `${y}-${m}-${day}`;
-      const monthDay = `${m}月${day}日`;
-      const isWeekend = i === 5 || i === 6;
-      const isToday = dateStr === todayStr;
-
-      list.push({
-        dateStr,
-        monthDay,
-        dayOfWeek: dayNames[i],
-        isToday,
-        isWeekend,
-      });
-    }
-    return list;
-  }, [currentWeek]);
+  const weekDays = useMemo(() => buildWeekDays(currentWeek, SCHEDULING_TODAY), [currentWeek]);
 
   // 过滤后的人员列表
   const filteredStaffList = useMemo(() => {
@@ -543,75 +365,37 @@ export const StaffSchedulingWeekView: React.FC<StaffWeekScheduleProps> = ({
   }, [staffScheduleList, deptFilter, shiftFilter, searchKey, weekDays]);
 
   // 统计各日期在岗与班次人数汇总
-  const dayShiftStats = useMemo(() => {
-    const stats: Record<
-      string,
-      {
-        totalOnDuty: number;
-        dayShift: number; // 早班+白班
-        midShift: number; // 中班+小夜班
-        nightShift: number; // 大夜班+急查值班
-        restCount: number; // 轮休
-      }
-    > = {};
+  const dayShiftStats = useMemo(
+    () => computeDayShiftStats(staffScheduleList, weekDays, SHIFT_TYPES),
+    [weekDays, staffScheduleList],
+  );
 
-    weekDays.forEach((d) => {
-      let dayShift = 0;
-      let midShift = 0;
-      let nightShift = 0;
-      let restCount = 0;
+  // 全科本周汇总：顶部指标卡、徽章与合规提示均由此推导，调班后联动更新
+  const weeklySummary = useMemo(
+    () =>
+      computeWeeklySchedulingSummary(
+        staffScheduleList,
+        weekDays,
+        SHIFT_TYPES,
+        WEEKLY_OVERTIME_THRESHOLD_HOURS,
+        MIN_NIGHT_SHIFT_STAFF,
+      ),
+    [staffScheduleList, weekDays],
+  );
 
-      staffScheduleList.forEach((stf) => {
-        const sName = stf.shifts[d.dateStr]?.shiftName || '轮休';
-        if (sName === '白班' || sName === '早班' || sName === '质控专责') {
-          dayShift++;
-        } else if (sName === '中班' || sName === '小夜班') {
-          midShift++;
-        } else if (sName === '大夜班' || sName === '急查值班') {
-          nightShift++;
-        } else {
-          restCount++;
-        }
-      });
-
-      stats[d.dateStr] = {
-        totalOnDuty: dayShift + midShift + nightShift,
-        dayShift,
-        midShift,
-        nightShift,
-        restCount,
-      };
-    });
-
-    return stats;
-  }, [weekDays, staffScheduleList]);
+  // 专业组与班次筛选选项由排班数据去重生成并带人数
+  const departmentOptions = useMemo(
+    () => countedOptions(staffScheduleList, (item) => item.department),
+    [staffScheduleList],
+  );
+  const shiftOptions = useMemo(
+    () => buildShiftFilterOptions(staffScheduleList, weekDays, SHIFT_TYPES),
+    [staffScheduleList, weekDays],
+  );
 
   // 计算单个人员本周出勤工时与班次汇总
-  const getStaffWeeklySummary = (stf: StaffWeekScheduleItem) => {
-    let totalHours = 0;
-    let nightCount = 0;
-    let dutyCount = 0;
-    let restCount = 0;
-
-    weekDays.forEach((day) => {
-      const s = stf.shifts[day.dateStr]?.shiftName || '轮休';
-      const meta = SHIFT_TYPES[s];
-      if (meta) {
-        totalHours += meta.hours;
-        if (meta.category === 'night') nightCount++;
-        if (meta.category === 'duty') dutyCount++;
-        if (meta.category === 'rest') restCount++;
-      }
-    });
-
-    return {
-      totalHours,
-      nightCount,
-      dutyCount,
-      restCount,
-      isOvertime: totalHours > 44, // 超过44小时提示
-    };
-  };
+  const getStaffWeeklySummary = (stf: StaffWeekScheduleItem) =>
+    summarizeStaffWeek(stf, weekDays, SHIFT_TYPES, WEEKLY_OVERTIME_THRESHOLD_HOURS);
 
   // 保存单格排班修改
   const handleSaveCellEdit = (e: React.FormEvent) => {
@@ -696,7 +480,7 @@ export const StaffSchedulingWeekView: React.FC<StaffWeekScheduleProps> = ({
 
   // 复制上周排班
   const handleCopyLastWeek = () => {
-    triggerAction(`已复制上一周(第43周)排班模板至当前第44周，自动保留高级医师带教与急诊夜班双岗设置！`);
+    triggerAction(`已复制上一周(第${currentWeek.weekNum - 1}周)排班模板至当前第${currentWeek.weekNum}周，自动保留高级医师带教与急诊夜班双岗设置！`);
   };
 
   // 套用模板
@@ -730,10 +514,10 @@ export const StaffSchedulingWeekView: React.FC<StaffWeekScheduleProps> = ({
                   人员排班管理 · 周视图 (检验医学科周度工时与岗位排班调度)
                 </h2>
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-100 text-sky-700 border border-sky-200">
-                  第44周在控
+                  第{currentWeek.weekNum}周在控
                 </span>
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                  夜班双岗100%覆盖
+                  夜班双岗{weeklySummary.nightCoverageRate}%覆盖
                 </span>
               </div>
               <p className="text-[11px] text-slate-500 mt-0.5">
@@ -776,9 +560,9 @@ export const StaffSchedulingWeekView: React.FC<StaffWeekScheduleProps> = ({
 
               <button
                 type="button"
-                onClick={() => setSelectedWeekIndex(1)}
+                onClick={() => setSelectedWeekIndex(CURRENT_WEEK_INDEX)}
                 className={`px-2.5 py-1 text-xs rounded font-bold transition-all ${
-                  selectedWeekIndex === 1
+                  selectedWeekIndex === CURRENT_WEEK_INDEX
                     ? 'bg-sky-600 text-white shadow-2xs'
                     : 'text-slate-700 hover:bg-white'
                 }`}
@@ -817,7 +601,7 @@ export const StaffSchedulingWeekView: React.FC<StaffWeekScheduleProps> = ({
             <div>
               <span className="text-[10px] text-emerald-600 block">在册应排人员</span>
               <span className="text-xs font-bold font-mono text-emerald-800">
-                {staffScheduleList.length} 人 (出勤率100%)
+                {weeklySummary.totalStaff} 人 (本周出勤率{weeklySummary.attendanceRate}%)
               </span>
             </div>
             <Users className="w-4 h-4 text-emerald-600" />
@@ -827,7 +611,7 @@ export const StaffSchedulingWeekView: React.FC<StaffWeekScheduleProps> = ({
             <div>
               <span className="text-[10px] text-indigo-600 block">急诊大夜班值守</span>
               <span className="text-xs font-bold font-mono text-indigo-800">
-                每夜≥2人 (高级医师带班)
+                每夜最少{weeklySummary.minNightShift}人 (双岗目标≥{MIN_NIGHT_SHIFT_STAFF}人)
               </span>
             </div>
             <ShieldCheck className="w-4 h-4 text-indigo-600" />
@@ -837,7 +621,7 @@ export const StaffSchedulingWeekView: React.FC<StaffWeekScheduleProps> = ({
             <div>
               <span className="text-[10px] text-amber-600 block">工时合规与疲劳预警</span>
               <span className="text-xs font-bold font-mono text-amber-800">
-                0项超限 (人均 38.2h/周)
+                {weeklySummary.overtimeCount}项超限 (人均 {weeklySummary.averageHours}h/周)
               </span>
             </div>
             <CheckCircle2 className="w-4 h-4 text-emerald-600" />
@@ -858,14 +642,12 @@ export const StaffSchedulingWeekView: React.FC<StaffWeekScheduleProps> = ({
                 onChange={(e) => setDeptFilter(e.target.value)}
                 className="px-2.5 py-1 bg-white border border-slate-300 rounded text-xs text-slate-800 font-medium focus:outline-none focus:border-sky-500"
               >
-                <option value="全部">全部专业组 (全科排班)</option>
-                <option value="临床生化组">临床生化组</option>
-                <option value="急诊临检组">急诊临检组</option>
-                <option value="门诊采血组">门诊采血组</option>
-                <option value="微生物组">微生物组</option>
-                <option value="质谱分子组">质谱分子组</option>
-                <option value="血液形态组">血液形态组</option>
-                <option value="质控与行政组">质控与行政组</option>
+                <option value="全部">全部专业组 (全科排班 · {weeklySummary.totalStaff}人)</option>
+                {departmentOptions.map((option) => (
+                  <option key={option.name} value={option.name}>
+                    {option.name} ({option.count}人)
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -878,14 +660,11 @@ export const StaffSchedulingWeekView: React.FC<StaffWeekScheduleProps> = ({
                 className="px-2.5 py-1 bg-white border border-slate-300 rounded text-xs text-slate-800 font-medium focus:outline-none focus:border-sky-500"
               >
                 <option value="全部">全部班次</option>
-                <option value="白班">白班 (08:00~17:00)</option>
-                <option value="早班">早班 (07:30~15:30)</option>
-                <option value="中班">中班 (15:30~23:00)</option>
-                <option value="小夜班">小夜班 (17:30~23:30)</option>
-                <option value="大夜班">大夜班 (23:00~08:30)</option>
-                <option value="急查值班">急查值班 (17:00~08:30)</option>
-                <option value="质控专责">质控专责 (08:00~17:00)</option>
-                <option value="轮休">轮休 (全天公休)</option>
+                {shiftOptions.map((option) => (
+                  <option key={option.name} value={option.name}>
+                    {option.name} ({option.timeSlot} · {option.count}人)
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -1238,8 +1017,18 @@ export const StaffSchedulingWeekView: React.FC<StaffWeekScheduleProps> = ({
                   );
                 })}
                 <td className="py-2.5 px-3 text-center sticky right-0 bg-slate-100 z-10 border-l border-slate-200">
-                  <span className="font-mono text-emerald-700 font-bold text-xs">
-                    合格已受控
+                  <span
+                    className={`font-mono font-bold text-xs ${
+                      weeklySummary.overtimeCount === 0 &&
+                      weeklySummary.minNightShift >= MIN_NIGHT_SHIFT_STAFF
+                        ? 'text-emerald-700'
+                        : 'text-amber-600'
+                    }`}
+                  >
+                    {weeklySummary.overtimeCount === 0 &&
+                    weeklySummary.minNightShift >= MIN_NIGHT_SHIFT_STAFF
+                      ? '合格已受控'
+                      : `待整改: 超限${weeklySummary.overtimeCount}人/夜班最少${weeklySummary.minNightShift}人`}
                   </span>
                 </td>
               </tr>
@@ -1265,7 +1054,12 @@ export const StaffSchedulingWeekView: React.FC<StaffWeekScheduleProps> = ({
             <button
               type="button"
               onClick={() =>
-                triggerAction('【合规校验通过】本周连续大夜班未超过1天，急诊夜班均达标2人以上，全员周工时符合≤44h！')
+                triggerAction(
+                  weeklySummary.overtimeCount === 0 &&
+                    weeklySummary.minNightShift >= MIN_NIGHT_SHIFT_STAFF
+                    ? `【合规校验通过】本周急诊夜班每夜最少${weeklySummary.minNightShift}人、达到双岗目标，全员周工时符合≤${WEEKLY_OVERTIME_THRESHOLD_HOURS}h，人均${weeklySummary.averageHours}h！`
+                    : `【合规校验预警】本周工时超限${weeklySummary.overtimeCount}人，夜班每夜最少${weeklySummary.minNightShift}人（双岗目标≥${MIN_NIGHT_SHIFT_STAFF}人），请调整排班！`,
+                )
               }
               className="px-2.5 py-1 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold hover:bg-emerald-100 transition-colors flex items-center gap-1"
             >
@@ -1391,7 +1185,7 @@ export const StaffSchedulingWeekView: React.FC<StaffWeekScheduleProps> = ({
                         ...editingCell,
                         shiftInfo: {
                           ...editingCell.shiftInfo,
-                          role: e.target.value as any,
+                          role: e.target.value as StaffShiftRecord['role'],
                         },
                       })
                     }
