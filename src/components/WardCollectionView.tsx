@@ -1,16 +1,16 @@
 import React, { useState, useMemo } from 'react';
 import { UserProfile } from '../types/navigation';
+import { WardSampleItem } from '../types/wardCollection';
 import {
-  WardSampleItem,
   INITIAL_WARD_SAMPLES,
-  WARD_OPTIONS,
-  SPECIMEN_OPTIONS,
-  COLLECTION_METHOD_OPTIONS,
   DEFAULT_START_DATE,
   DEFAULT_END_DATE,
   TUBE_COLOR_CONFIG,
   SPECIMEN_GUIDELINES,
 } from '../data/wardCollectionData';
+import { buildWardFilterOptions } from '../utils/wardFilterOptions';
+import { summarizeWardSamples } from '../utils/wardSummary';
+import { WardSummaryStrip, WardActiveTab } from './WardSummaryStrip';
 import {
   Printer,
   Search,
@@ -66,7 +66,7 @@ export const WardCollectionView: React.FC<WardCollectionViewProps> = ({
   const [showGuidelinePanel, setShowGuidelinePanel] = useState<boolean>(true);
 
   // 工作流切换 Tab: 'toPrint' (条码打印), 'toCollect' (采样确认), 'toDeliver' (标本送检), 'rejected' (已拒收)
-  const [activeTab, setActiveTab] = useState<'toPrint' | 'toCollect' | 'toDeliver' | 'rejected'>('toPrint');
+  const [activeTab, setActiveTab] = useState<WardActiveTab>('toPrint');
 
   // 复选框选中 ID 列表
   const [selectedIds, setSelectedIds] = useState<string[]>(['WS-2026102601', 'WS-2026102602']);
@@ -99,16 +99,14 @@ export const WardCollectionView: React.FC<WardCollectionViewProps> = ({
     doctor: '陈欣欣',
   });
 
-  // 各 Tab 数量统计与概览指标
-  const counts = useMemo(() => {
-    return {
-      total: samples.length,
-      toPrint: samples.filter((s) => s.status === 'toPrint').length,
-      toCollect: samples.filter((s) => s.status === 'toCollect').length,
-      toDeliver: samples.filter((s) => s.status === 'toDeliver').length,
-      rejected: samples.filter((s) => s.status === 'rejected').length,
-    };
-  }, [samples]);
+  // 各 Tab 数量统计与概览指标：一次遍历推导，指标卡/页签角标/拒收提示共用
+  const counts = useMemo(() => summarizeWardSamples(samples), [samples]);
+
+  // 筛选选项由当前标本数据去重生成并带管数，只展示实际出现的病区/标本/方式
+  const filterOptions = useMemo(
+    () => buildWardFilterOptions(samples),
+    [samples],
+  );
 
   // 根据当前条件筛选列表
   const filteredSamples = useMemo(() => {
@@ -314,56 +312,12 @@ export const WardCollectionView: React.FC<WardCollectionViewProps> = ({
             </div>
           </div>
 
-          {/* 4 项关键数据流微型指标 */}
-          <div className="flex items-center gap-2">
-            <div
-              onClick={() => setActiveTab('toPrint')}
-              className={`px-3 py-1.5 rounded-lg border text-xs cursor-pointer transition-all ${
-                activeTab === 'toPrint'
-                  ? 'border-sky-500 bg-sky-50/80 shadow-2xs'
-                  : 'border-slate-200 bg-white hover:border-slate-300'
-              }`}
-            >
-              <div className="text-[11px] text-slate-500">条码待打印</div>
-              <div className="text-base font-bold font-mono text-sky-700">{counts.toPrint} <span className="text-[11px] font-normal text-slate-400">管</span></div>
-            </div>
-
-            <div
-              onClick={() => setActiveTab('toCollect')}
-              className={`px-3 py-1.5 rounded-lg border text-xs cursor-pointer transition-all ${
-                activeTab === 'toCollect'
-                  ? 'border-sky-500 bg-sky-50/80 shadow-2xs'
-                  : 'border-slate-200 bg-white hover:border-slate-300'
-              }`}
-            >
-              <div className="text-[11px] text-slate-500">护士待采血</div>
-              <div className="text-base font-bold font-mono text-slate-900">{counts.toCollect} <span className="text-[11px] font-normal text-slate-400">管</span></div>
-            </div>
-
-            <div
-              onClick={() => setActiveTab('toDeliver')}
-              className={`px-3 py-1.5 rounded-lg border text-xs cursor-pointer transition-all ${
-                activeTab === 'toDeliver'
-                  ? 'border-sky-500 bg-sky-50/80 shadow-2xs'
-                  : 'border-slate-200 bg-white hover:border-slate-300'
-              }`}
-            >
-              <div className="text-[11px] text-slate-500">待装箱送检</div>
-              <div className="text-base font-bold font-mono text-slate-900">{counts.toDeliver} <span className="text-[11px] font-normal text-slate-400">管</span></div>
-            </div>
-
-            <div
-              onClick={() => setActiveTab('rejected')}
-              className={`px-3 py-1.5 rounded-lg border text-xs cursor-pointer transition-all ${
-                activeTab === 'rejected'
-                  ? 'border-rose-500 bg-rose-50 shadow-2xs'
-                  : 'border-rose-200 bg-rose-50/40 hover:border-rose-300'
-              }`}
-            >
-              <div className="text-[11px] text-rose-600 font-medium">检验科拒收</div>
-              <div className="text-base font-bold font-mono text-rose-600">{counts.rejected} <span className="text-[11px] font-normal text-rose-400">管待办</span></div>
-            </div>
-          </div>
+          {/* 4 项关键数据流微型指标：管数由标本数据推导，点击切换页签 */}
+          <WardSummaryStrip
+            counts={counts}
+            activeTab={activeTab}
+            onSelectTab={setActiveTab}
+          />
         </div>
       </div>
 
@@ -383,9 +337,9 @@ export const WardCollectionView: React.FC<WardCollectionViewProps> = ({
                 onChange={(e) => setSelectedWard(e.target.value)}
                 className="bg-transparent font-medium text-slate-900 focus:outline-none cursor-pointer"
               >
-                {WARD_OPTIONS.map((ward) => (
-                  <option key={ward} value={ward}>
-                    {ward}
+                {filterOptions.wardOptions.map((ward) => (
+                  <option key={ward.name} value={ward.name}>
+                    {ward.name}（{ward.count}管）
                   </option>
                 ))}
               </select>
@@ -419,9 +373,10 @@ export const WardCollectionView: React.FC<WardCollectionViewProps> = ({
                   onChange={(e) => setSelectedSpecimen(e.target.value)}
                   className="bg-transparent font-medium text-slate-800 focus:outline-none cursor-pointer"
                 >
-                  {SPECIMEN_OPTIONS.map((spec) => (
-                    <option key={spec} value={spec}>
-                      {spec}
+                  <option value="所有标本">所有标本（{filterOptions.total}管）</option>
+                  {filterOptions.specimenOptions.map((spec) => (
+                    <option key={spec.name} value={spec.name}>
+                      {spec.name}（{spec.count}管）
                     </option>
                   ))}
                 </select>
@@ -434,9 +389,10 @@ export const WardCollectionView: React.FC<WardCollectionViewProps> = ({
                   onChange={(e) => setSelectedMethod(e.target.value)}
                   className="bg-transparent font-medium text-slate-800 focus:outline-none cursor-pointer"
                 >
-                  {COLLECTION_METHOD_OPTIONS.map((m) => (
-                    <option key={m} value={m}>
-                      {m}
+                  <option value="所有方式">所有方式（{filterOptions.total}管）</option>
+                  {filterOptions.methodOptions.map((m) => (
+                    <option key={m.name} value={m.name}>
+                      {m.name}（{m.count}管）
                     </option>
                   ))}
                 </select>

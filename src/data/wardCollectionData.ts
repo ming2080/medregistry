@@ -1,66 +1,8 @@
-export interface WardSampleItem {
-  id: string;
-  barcode: string;
-  tubeColor: 'orange' | 'green' | 'purple' | 'blue' | 'red' | 'yellow' | 'black';
-  tubeLabel: string;
-  tubeSpec: string;
-  collectionMethod: string;
-  specimen: string;
-  testItem: string;
-  patientName: string;
-  gender: '男' | '女';
-  age: string;
-  bedNo: string;
-  ward: string;
-  department: string;
-  doctor: string;
-  applyTime: string;
-  executionDept: string;
-  isPrinted: boolean;
-  status: 'toPrint' | 'toCollect' | 'toDeliver' | 'rejected' | 'completed';
-  rejectReason?: string;
-  rejectTime?: string;
-  rejectDoctor?: string;
-  urgent?: boolean;
-}
+// 病区标本采集数据：初始标本、试管配置与采集指南。
+// 类型见 src/types/wardCollection.ts；病区/标本/采集方式筛选选项不再写死，
+// 由 src/utils/wardFilterOptions.ts 按当前标本数据去重生成并带管数。
 
-// 预设科室/病区选项
-export const WARD_OPTIONS = [
-  '内一科',
-  '内二科 (心血管内科)',
-  '内三科 (呼吸与危重症)',
-  '消化内科',
-  '神经内科',
-  '普外科',
-  '骨科病区',
-  'ICU重症监护室',
-  '儿科病区',
-  '妇产科病区',
-];
-
-// 标本类型选项
-export const SPECIMEN_OPTIONS = [
-  '所有标本',
-  '血液',
-  '痰液',
-  '尿液',
-  '粪便',
-  '胸腹水',
-  '脑脊液',
-  '咽拭子',
-];
-
-// 采集方式选项
-export const COLLECTION_METHOD_OPTIONS = [
-  '所有方式',
-  '末梢采血',
-  '静脉采血',
-  '留置针采血',
-  '深静脉置管采血',
-  '导管引流采集',
-  '深咳痰留取',
-  '清洁中段尿',
-];
+import { WardSampleItem } from '../types/wardCollection';
 
 // 近期日期生成（当前基准时间 2026-10-26）
 export const DEFAULT_START_DATE = '2026-10-26 00:00';
