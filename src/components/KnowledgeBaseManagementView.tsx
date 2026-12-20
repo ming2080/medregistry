@@ -26,16 +26,34 @@ import {
 } from './MenuIcon';
 import { UserProfile } from '../types/navigation';
 import {
-  KBCategory,
-  CollectionKBItem,
-  IndicatorKBItem,
-  RejectionKBItem,
-  CrisisGuidelineKBItem,
   INITIAL_COLLECTION_KB,
   INITIAL_INDICATOR_KB,
   INITIAL_REJECTION_KB,
   INITIAL_CRISIS_KB
 } from '../data/knowledgeBaseData';
+import type {
+  KBCategory,
+  KBItem,
+  CollectionKBItem,
+  IndicatorKBItem,
+  RejectionKBItem,
+  CrisisGuidelineKBItem
+} from '../types/knowledgeBase';
+import {
+  KB_CATEGORIES,
+  KB_HOSPITAL_UNITS,
+  KB_PAGE_SIZE,
+  KB_DEFAULT_AUTHOR,
+  KB_SECONDARY_FILTER_LABEL,
+  KB_FORM_TEMPLATES
+} from '../data/knowledgeBaseConfig';
+import {
+  kbListByCategory,
+  summarizeKnowledgeBase,
+  kbSecondaryOptions,
+  filterKnowledgeBase,
+  clampKbPage
+} from '../utils/knowledgeBaseSummary';
 
 interface KnowledgeBaseManagementViewProps {
   user: UserProfile;
@@ -51,7 +69,7 @@ export const KnowledgeBaseManagementView: React.FC<KnowledgeBaseManagementViewPr
   const [categoryFilterText, setCategoryFilterText] = useState<string>('');
 
   // Top Filter Bar State (Matching screenshot: 单位名称, 采集方式, 标本类型)
-  const [selectedHospitalUnit, setSelectedHospitalUnit] = useState<string>('中心医院');
+  const [selectedHospitalUnit, setSelectedHospitalUnit] = useState<string>(KB_HOSPITAL_UNITS[0]);
   const [filterTitle, setFilterTitle] = useState<string>('');
   const [filterSpecimenType, setFilterSpecimenType] = useState<string>('');
 
@@ -69,7 +87,7 @@ export const KnowledgeBaseManagementView: React.FC<KnowledgeBaseManagementViewPr
 
   // Pagination State (Strict requirement: 10 items per page)
   const [currentPage, setCurrentPage] = useState<number>(1);
-  const pageSize = 10;
+  const pageSize = KB_PAGE_SIZE;
 
   // Add / Edit Modal State
   const [isEditModalOpen, setIsEditModalOpen] = useState<boolean>(false);
@@ -80,122 +98,81 @@ export const KnowledgeBaseManagementView: React.FC<KnowledgeBaseManagementViewPr
   const [formUnitOrTube, setFormUnitOrTube] = useState<string>('');
   const [formStepsText, setFormStepsText] = useState<string>('');
   const [formPrecautionsText, setFormPrecautionsText] = useState<string>('');
-  const [formAuthor, setFormAuthor] = useState<string>('张珊');
+  const [formAuthor, setFormAuthor] = useState<string>(KB_DEFAULT_AUTHOR);
 
-  // Categories for Left Sidebar
-  const categories: KBCategory[] = [
-    '采集知识库',
-    '检验指标临床知识库',
-    '标本不合格拒收标准',
-    '危急值处置指南'
-  ];
+  const lists = useMemo(
+    () => ({ collection: collectionList, indicator: indicatorList, rejection: rejectionList, crisis: crisisList }),
+    [collectionList, indicatorList, rejectionList, crisisList]
+  );
+  // 分类条数、合计与维护人数由四类条目推导，增删改后自动更新
+  const summary = useMemo(() => summarizeKnowledgeBase(lists), [lists]);
 
   const filteredCategories = useMemo(() => {
-    if (!categoryFilterText.trim()) return categories;
-    return categories.filter(c => c.includes(categoryFilterText.trim()));
+    if (!categoryFilterText.trim()) return KB_CATEGORIES;
+    return KB_CATEGORIES.filter(c => c.includes(categoryFilterText.trim()));
   }, [categoryFilterText]);
 
-  // Current Active Category List
-  const currentCategoryList = useMemo(() => {
-    let list: any[] = [];
-    if (activeCategory === '采集知识库') list = collectionList;
-    else if (activeCategory === '检验指标临床知识库') list = indicatorList;
-    else if (activeCategory === '标本不合格拒收标准') list = rejectionList;
-    else if (activeCategory === '危急值处置指南') list = crisisList;
-
-    return list.filter(item => {
-      if (filterTitle.trim()) {
-        const kw = filterTitle.toLowerCase();
-        const matchName = (item.title || '').toLowerCase().includes(kw) || (item.englishName || '').toLowerCase().includes(kw);
-        if (!matchName) return false;
-      }
-      if (filterSpecimenType.trim()) {
-        const kw = filterSpecimenType.toLowerCase();
-        const matchType = (item.specimenType || '').toLowerCase().includes(kw) || (item.tubeType || '').toLowerCase().includes(kw);
-        if (!matchType) return false;
-      }
-      return true;
-    });
-  }, [
-    activeCategory,
-    collectionList,
-    indicatorList,
-    rejectionList,
-    crisisList,
-    filterTitle,
-    filterSpecimenType
-  ]);
+  // 当前分类未筛选条目（第二筛选选项的来源）与筛选后列表
+  const activeCategoryItems = useMemo(() => kbListByCategory(lists, activeCategory), [lists, activeCategory]);
+  const secondaryOptions = useMemo(() => kbSecondaryOptions(activeCategoryItems), [activeCategoryItems]);
+  const currentCategoryList = useMemo(
+    () => filterKnowledgeBase(activeCategoryItems, filterTitle, filterSpecimenType),
+    [activeCategoryItems, filterTitle, filterSpecimenType]
+  );
 
   // Pagination Calculation
   const totalPages = Math.ceil(currentCategoryList.length / pageSize) || 1;
+  const effectivePage = clampKbPage(currentPage, currentCategoryList.length, pageSize);
   const paginatedList = useMemo(() => {
-    const start = (currentPage - 1) * pageSize;
+    const start = (effectivePage - 1) * pageSize;
     return currentCategoryList.slice(start, start + pageSize);
-  }, [currentCategoryList, currentPage, pageSize]);
+  }, [currentCategoryList, effectivePage, pageSize]);
 
   // Query Handler
   const handleQuery = () => {
     setCurrentPage(1);
-    triggerAction(`查询知识库 (类型: ${activeCategory}, 关键字: ${filterTitle || '无'}, 标本类型: ${filterSpecimenType || '无'})`);
+    triggerAction(`查询知识库 (类型: ${activeCategory}, 关键字: ${filterTitle || '无'}, ${KB_SECONDARY_FILTER_LABEL[activeCategory]}: ${filterSpecimenType || '全部'})`);
   };
 
   // Switch Category
   const handleSelectCategory = (cat: KBCategory) => {
     setActiveCategory(cat);
+    setFilterSpecimenType('');
     setCurrentPage(1);
     triggerAction(`切换知识库分类: ${cat}`);
   };
 
   // Open Modal for Create
   const handleOpenCreateModal = () => {
+    const template = KB_FORM_TEMPLATES[activeCategory];
     setEditingItemId(null);
     setFormCategory(activeCategory);
-    setFormAuthor('张珊');
-    if (activeCategory === '采集知识库') {
-      setFormTitle('肘前静脉采集标准');
-      setFormSubText('全血/血清');
-      setFormUnitOrTube('黄头管(促凝剂 4ml)');
-      setFormStepsText('1. 查对申请单与患者身份信息。\n2. 选择血管打止血带。\n3. 消毒穿刺部位，持针进针。');
-      setFormPrecautionsText('1. 止血带结扎不超过1分钟。\n2. 采血后颠倒混匀。');
-    } else if (activeCategory === '检验指标临床知识库') {
-      setFormTitle('血清总胆红素 (TBIL)');
-      setFormSubText('3.4 - 20.5 μmol/L');
-      setFormUnitOrTube('μmol/L');
-      setFormStepsText('1. 肝细胞损伤及胆道梗阻指标。\n2. 溶血性黄疸、肝细胞性黄疸及梗阻性黄疸鉴别。');
-      setFormPrecautionsText('1. 标本须避光保存，光照导致胆红素分解。\n2. 重度溶血干扰测定。');
-    } else if (activeCategory === '标本不合格拒收标准') {
-      setFormTitle('标本量严重欠量');
-      setFormSubText('全血/凝血');
-      setFormUnitOrTube('抗凝试管');
-      setFormStepsText('1. 采血量低于刻度线30%以上。\n2. 造成抗凝剂过量，严重干扰测定。');
-      setFormPrecautionsText('1. 拒收退单，联系临床护士重新采血。');
-    } else {
-      setFormTitle('血清血糖 (GLU) 极限危急值');
-      setFormSubText('低血糖 < 2.2 mmol/L / 高血糖 > 22.2 mmol/L');
-      setFormUnitOrTube('mmol/L');
-      setFormStepsText('1. 立即原管复查，核对标本与输液史。\n2. 5分钟内向临床科室电话直报，口述双核对。\n3. 临床30分钟内完成闭环处置。');
-      setFormPrecautionsText('1. 低血糖极易发生低血糖昏迷；高血糖易发生酮症酸中毒。');
-    }
+    setFormAuthor(KB_DEFAULT_AUTHOR);
+    setFormTitle(template.title);
+    setFormSubText(template.subText);
+    setFormUnitOrTube(template.unitOrTube);
+    setFormStepsText(template.stepsText);
+    setFormPrecautionsText(template.precautionsText);
     setIsEditModalOpen(true);
   };
 
   // Open Modal for Edit
-  const handleOpenEditModal = (item: any) => {
+  const handleOpenEditModal = (item: KBItem) => {
     setEditingItemId(item.id);
     setFormCategory(activeCategory);
     setFormTitle(item.title);
-    setFormAuthor(item.author || '张珊');
-    if (activeCategory === '采集知识库') {
+    setFormAuthor(item.author || KB_DEFAULT_AUTHOR);
+    if (item.category === '采集知识库') {
       setFormSubText(item.specimenType);
       setFormUnitOrTube(item.tubeType);
       setFormStepsText(item.steps ? item.steps.join('\n') : '');
       setFormPrecautionsText(item.precautions ? item.precautions.join('\n') : '');
-    } else if (activeCategory === '检验指标临床知识库') {
+    } else if (item.category === '检验指标临床知识库') {
       setFormSubText(item.refRange);
       setFormUnitOrTube(item.unit);
       setFormStepsText(item.clinicalSignificance ? item.clinicalSignificance.join('\n') : '');
       setFormPrecautionsText(item.interferingFactors ? item.interferingFactors.join('\n') : '');
-    } else if (activeCategory === '标本不合格拒收标准') {
+    } else if (item.category === '标本不合格拒收标准') {
       setFormSubText(item.specimenType);
       setFormUnitOrTube(item.rejectionReason);
       setFormStepsText(item.handlingProcedure ? item.handlingProcedure.join('\n') : '');
@@ -288,6 +265,72 @@ export const KnowledgeBaseManagementView: React.FC<KnowledgeBaseManagementViewPr
         setIndicatorList(prev => [newItem, ...prev]);
         setSelectedIndicatorId(newItem.id);
       }
+    } else if (activeCategory === '标本不合格拒收标准') {
+      if (editingItemId) {
+        setRejectionList(prev =>
+          prev.map(i =>
+            i.id === editingItemId
+              ? {
+                  ...i,
+                  title: formTitle,
+                  specimenType: formSubText,
+                  rejectionReason: formUnitOrTube,
+                  handlingProcedure: stepsArray,
+                  preventionAdvice: precautionsArray.join('\n'),
+                  author: formAuthor,
+                  updatedAt: '2026-10-30 11:00',
+                }
+              : i
+          )
+        );
+      } else {
+        const newItem: RejectionKBItem = {
+          id: `REJ-${Date.now()}`,
+          category: '标本不合格拒收标准',
+          title: formTitle,
+          specimenType: formSubText || '全血',
+          rejectionReason: formUnitOrTube || '待补充拒收原因',
+          handlingProcedure: stepsArray,
+          preventionAdvice: precautionsArray.join('\n'),
+          author: formAuthor,
+          updatedAt: '2026-10-30 11:00',
+        };
+        setRejectionList(prev => [newItem, ...prev]);
+        setSelectedRejectionId(newItem.id);
+      }
+    } else {
+      if (editingItemId) {
+        setCrisisList(prev =>
+          prev.map(i =>
+            i.id === editingItemId
+              ? {
+                  ...i,
+                  title: formTitle,
+                  crisisThreshold: formSubText,
+                  clinicalRisk: formUnitOrTube,
+                  actionProtocol: stepsArray,
+                  notifiedRole: precautionsArray.join('、') || i.notifiedRole,
+                  author: formAuthor,
+                  updatedAt: '2026-10-30 11:00',
+                }
+              : i
+          )
+        );
+      } else {
+        const newItem: CrisisGuidelineKBItem = {
+          id: `CRI-${Date.now()}`,
+          category: '危急值处置指南',
+          title: formTitle,
+          crisisThreshold: formSubText || '待补充危急界限',
+          clinicalRisk: formUnitOrTube || '待补充临床风险',
+          actionProtocol: stepsArray,
+          notifiedRole: precautionsArray.join('、') || '临床主管医师',
+          author: formAuthor,
+          updatedAt: '2026-10-30 11:00',
+        };
+        setCrisisList(prev => [newItem, ...prev]);
+        setSelectedCrisisId(newItem.id);
+      }
     }
 
     setIsEditModalOpen(false);
@@ -298,7 +341,7 @@ export const KnowledgeBaseManagementView: React.FC<KnowledgeBaseManagementViewPr
   const [deleteConfirmTarget, setDeleteConfirmTarget] = useState<{ id: string; title: string } | null>(null);
 
   // Delete Item (Triggers Delete Confirmation Modal)
-  const handleDeleteItem = (item: any, e: React.MouseEvent) => {
+  const handleDeleteItem = (item: KBItem, e: React.MouseEvent) => {
     e.stopPropagation();
     setDeleteConfirmTarget({ id: item.id, title: item.title });
   };
@@ -343,6 +386,9 @@ export const KnowledgeBaseManagementView: React.FC<KnowledgeBaseManagementViewPr
             </h1>
             <p className="text-xs text-slate-500 mt-0.5">
               汇集临床标本采集规范、检验指标诊断意义、不合格拒收原因与危急值处置标准指南
+              <span className="ml-2 text-sky-700 font-medium">
+                共 {summary.total} 条 · {summary.authorCount} 位维护人 · 当前分类 {summary.countByCategory[activeCategory]} 条
+              </span>
             </p>
           </div>
         </div>
@@ -375,9 +421,9 @@ export const KnowledgeBaseManagementView: React.FC<KnowledgeBaseManagementViewPr
               onChange={e => setSelectedHospitalUnit(e.target.value)}
               className="border border-slate-300 rounded px-3 py-1.5 bg-white text-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500"
             >
-              <option value="中心医院">中心医院</option>
-              <option value="第一分院">第一分院</option>
-              <option value="东院区">东院区</option>
+              {KB_HOSPITAL_UNITS.map(unit => (
+                <option key={unit} value={unit}>{unit}</option>
+              ))}
             </select>
           </div>
 
@@ -389,22 +435,26 @@ export const KnowledgeBaseManagementView: React.FC<KnowledgeBaseManagementViewPr
               type="text"
               placeholder="请输入搜索名称..."
               value={filterTitle}
-              onChange={e => setFilterTitle(e.target.value)}
+              onChange={e => { setFilterTitle(e.target.value); setCurrentPage(1); }}
               onKeyDown={e => e.key === 'Enter' && handleQuery()}
               className="border border-slate-300 rounded px-3 py-1.5 text-sm w-48 focus:outline-none focus:ring-2 focus:ring-sky-500"
             />
           </div>
 
           <div className="flex items-center space-x-2">
-            <label className="text-slate-600 font-medium shrink-0">标本类型</label>
-            <input
-              type="text"
-              placeholder="如: 血液 / 尿液 / 脑脊液"
+            <label className="text-slate-600 font-medium shrink-0">{KB_SECONDARY_FILTER_LABEL[activeCategory]}</label>
+            <select
               value={filterSpecimenType}
-              onChange={e => setFilterSpecimenType(e.target.value)}
-              onKeyDown={e => e.key === 'Enter' && handleQuery()}
-              className="border border-slate-300 rounded px-3 py-1.5 text-sm w-48 focus:outline-none focus:ring-2 focus:ring-sky-500"
-            />
+              onChange={e => { setFilterSpecimenType(e.target.value); setCurrentPage(1); }}
+              className="border border-slate-300 rounded px-3 py-1.5 bg-white text-slate-800 text-sm w-48 focus:outline-none focus:ring-2 focus:ring-sky-500"
+            >
+              <option value="">全部（{activeCategoryItems.length} 条）</option>
+              {secondaryOptions.map(option => (
+                <option key={option.name} value={option.name}>
+                  {option.name}（{option.count} 条）
+                </option>
+              ))}
+            </select>
           </div>
         </div>
 
@@ -460,7 +510,14 @@ export const KnowledgeBaseManagementView: React.FC<KnowledgeBaseManagementViewPr
                 }`}
               >
                 <span>{cat}</span>
-                {activeCategory === cat && <ChevronRight className="w-4 h-4" />}
+                <span className="flex items-center gap-1">
+                  <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold ${
+                    activeCategory === cat ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'
+                  }`}>
+                    {summary.countByCategory[cat]} 条
+                  </span>
+                  {activeCategory === cat && <ChevronRight className="w-4 h-4" />}
+                </span>
               </button>
             ))}
           </div>
@@ -551,9 +608,13 @@ export const KnowledgeBaseManagementView: React.FC<KnowledgeBaseManagementViewPr
                             </div>
                           </td>
                           <td className="py-3 px-3 text-slate-600 font-mono">
-                            {item.specimenType || item.refRange || item.crisisThreshold || '-'}
+                            {item.category === '检验指标临床知识库'
+                              ? item.refRange
+                              : item.category === '危急值处置指南'
+                                ? item.crisisThreshold
+                                : item.specimenType}
                           </td>
-                          <td className="py-3 px-3 text-slate-700 font-medium">{item.author || '张珊'}</td>
+                          <td className="py-3 px-3 text-slate-700 font-medium">{item.author || KB_DEFAULT_AUTHOR}</td>
                           <td className="py-3 px-3 text-right space-x-2">
                             <button
                               onClick={(e) => {
@@ -582,13 +643,13 @@ export const KnowledgeBaseManagementView: React.FC<KnowledgeBaseManagementViewPr
             {/* Pagination Bar (Requirement: "一页帮我显示10条数据") */}
             <div className="p-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between text-xs text-slate-600">
               <div className="font-semibold text-sky-700">
-                合计: {currentCategoryList.length} 条 (第 {currentPage}/{totalPages} 页，每页 {pageSize} 条)
+                合计: {currentCategoryList.length} 条 (第 {effectivePage}/{totalPages} 页，每页 {pageSize} 条)
               </div>
 
               <div className="flex items-center space-x-1">
                 <button
                   onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-                  disabled={currentPage === 1}
+                  disabled={effectivePage === 1}
                   className="px-2 py-1 border border-slate-300 rounded hover:bg-slate-100 disabled:opacity-40"
                 >
                   <ChevronLeft className="w-3.5 h-3.5" />
@@ -599,7 +660,7 @@ export const KnowledgeBaseManagementView: React.FC<KnowledgeBaseManagementViewPr
                     key={page}
                     onClick={() => setCurrentPage(page)}
                     className={`px-2 py-1 border rounded text-xs font-medium ${
-                      currentPage === page
+                      effectivePage === page
                         ? 'bg-sky-600 text-white border-sky-600'
                         : 'border-slate-300 hover:bg-slate-100'
                     }`}
@@ -610,7 +671,7 @@ export const KnowledgeBaseManagementView: React.FC<KnowledgeBaseManagementViewPr
 
                 <button
                   onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
-                  disabled={currentPage === totalPages}
+                  disabled={effectivePage === totalPages}
                   className="px-2 py-1 border border-slate-300 rounded hover:bg-slate-100 disabled:opacity-40"
                 >
                   <ChevronRight className="w-3.5 h-3.5" />
@@ -633,7 +694,7 @@ export const KnowledgeBaseManagementView: React.FC<KnowledgeBaseManagementViewPr
                       {activeDetailObject.title}
                     </h3>
                     <p className="text-xs text-slate-500 mt-1">
-                      责任编辑: <strong className="text-slate-800">{activeDetailObject.author || '张珊'}</strong> | 更新于: {activeDetailObject.updatedAt || '2026-10-30'}
+                      责任编辑: <strong className="text-slate-800">{activeDetailObject.author || KB_DEFAULT_AUTHOR}</strong> | 更新于: {activeDetailObject.updatedAt || '2026-10-30'}
                     </p>
                   </div>
                   <button
