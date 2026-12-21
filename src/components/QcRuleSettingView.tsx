@@ -34,8 +34,17 @@ import {
   QcRuleType,
   QcRuleSeverity,
   QcRuleErrorType,
-  INITIAL_QC_RULE_DEFINITIONS,
-} from '../data/qualityControlData';
+} from '../types/qualityControl';
+import { INITIAL_QC_RULE_DEFINITIONS } from '../data/qualityControlData';
+import {
+  QC_RULE_TYPE_EXPLANATIONS,
+  QC_HOSPITAL_UNITS,
+  QC_SEVERITY_OPTIONS,
+  QC_ERROR_TYPE_OPTIONS,
+  QC_APPLICABLE_LEVEL_OPTIONS,
+} from '../data/qcRuleConfig';
+import { qcRuleFilterOptions } from '../utils/qcRuleFilterOptions';
+import { summarizeQcRules } from '../utils/qcRuleSummary';
 
 interface QcRuleSettingViewProps {
   user: UserProfile;
@@ -100,62 +109,6 @@ export const QcRuleSettingView: React.FC<QcRuleSettingViewProps> = ({
     triggerAction(`已根据单位【${selectedHospitalUnit}】更新质控规则库检索结果`);
   };
 
-  // Rule Type template definitions (matching screenshot bottom-left explanations)
-  const RULE_TYPE_EXPLANATIONS: {
-    type: QcRuleType;
-    label: string;
-    description: string;
-    defaultN?: number;
-    defaultX?: number;
-    defaultM?: number;
-    defaultSeverity: QcRuleSeverity;
-    defaultErrorType: QcRuleErrorType;
-  }[] = [
-    {
-      type: 'N-Xs',
-      label: 'N-Xs (超差规则)',
-      description: 'N个连续的质控测定结果同时超过(平均数)±(X倍标准差)时判定为违背此规则',
-      defaultN: 1,
-      defaultX: 2.0,
-      defaultSeverity: '警告',
-      defaultErrorType: '告警审查',
-    },
-    {
-      type: 'R_Xs',
-      label: 'R_Xs (极差规则)',
-      description: '同批两个质控测定结果之差超过(X倍标准差)时判定为违背此规则',
-      defaultX: 4.0,
-      defaultSeverity: '阻断失控',
-      defaultErrorType: '随机误差(RE)',
-    },
-    {
-      type: 'N_T',
-      label: 'N_T (趋势规则)',
-      description: 'N个连续的质控结果呈向上或向下的趋势时判定为违背此规则',
-      defaultN: 7,
-      defaultSeverity: '警告',
-      defaultErrorType: '系统误差(SE)',
-    },
-    {
-      type: 'N_X',
-      label: 'N_X (同侧偏离规则)',
-      description: 'N个连续的质控测定结果连续落在均值同一侧时判定为违背此规则',
-      defaultN: 10,
-      defaultSeverity: '阻断失控',
-      defaultErrorType: '系统误差(SE)',
-    },
-    {
-      type: '(M of N)Xs',
-      label: '(M of N)Xs (多中选规则)',
-      description: 'N个连续的质控测定结果中，有M个质控测定结果超过(平均数)±(X倍标准差)控制限时判定为违背此规则',
-      defaultN: 3,
-      defaultM: 2,
-      defaultX: 2.0,
-      defaultSeverity: '阻断失控',
-      defaultErrorType: '系统误差(SE)',
-    },
-  ];
-
   // Helper: auto format param display
   const generateParamDisplay = (type: QcRuleType, n?: number, x?: number, m?: number) => {
     switch (type) {
@@ -177,7 +130,7 @@ export const QcRuleSettingView: React.FC<QcRuleSettingViewProps> = ({
   // When rule type changes in editor, auto-fill standard suggestions
   const handleRuleTypeChange = (newType: QcRuleType) => {
     setFormType(newType);
-    const exp = RULE_TYPE_EXPLANATIONS.find((e) => e.type === newType);
+    const exp = QC_RULE_TYPE_EXPLANATIONS.find((e) => e.type === newType);
     if (exp) {
       if (exp.defaultN !== undefined) setFormN(String(exp.defaultN));
       if (exp.defaultX !== undefined) setFormX(String(exp.defaultX));
@@ -491,14 +444,12 @@ export const QcRuleSettingView: React.FC<QcRuleSettingViewProps> = ({
     });
   }, [rules, selectedHospitalUnit, queryKeyword, filterType, filterStatus, filterSeverity]);
 
-  // Statistics
-  const stats = useMemo(() => {
-    const total = rules.length;
-    const active = rules.filter((r) => r.status === '在用').length;
-    const blocking = rules.filter((r) => r.severity === '阻断失控' && r.status === '在用').length;
-    const warning = rules.filter((r) => r.severity === '警告' && r.status === '在用').length;
-    return { total, active, blocking, warning };
-  }, [rules]);
+  // Statistics: 列表头徽章按全部规则汇总，表尾合计按筛选后规则汇总，共用同一口径
+  const stats = useMemo(() => summarizeQcRules(rules), [rules]);
+  const filteredStats = useMemo(() => summarizeQcRules(filteredRules), [filteredRules]);
+
+  // 筛选下拉选项由当前规则数据去重生成并带条数，增删/启停后随之更新
+  const filterOptions = useMemo(() => qcRuleFilterOptions(rules), [rules]);
 
   return (
     <div className="flex-1 flex flex-col h-full min-h-0 bg-slate-100 overflow-hidden text-xs">
@@ -532,9 +483,11 @@ export const QcRuleSettingView: React.FC<QcRuleSettingViewProps> = ({
             onChange={(e) => setSelectedHospitalUnit(e.target.value)}
             className="h-7 px-2.5 bg-white border border-slate-300 rounded text-xs text-slate-800 font-medium focus:ring-1 focus:ring-sky-500 focus:border-sky-500 outline-hidden"
           >
-            <option value="中心医院">中心医院 (总院检验医学中心)</option>
-            <option value="东院区急诊化验室">东院区急诊化验室</option>
-            <option value="滨江分院检验中心">滨江分院检验中心</option>
+            {QC_HOSPITAL_UNITS.map((unit) => (
+              <option key={unit.value} value={unit.value}>
+                {unit.label} ({filterOptions.unitCounts.get(unit.value) ?? 0} 条规则)
+              </option>
+            ))}
           </select>
           <button
             onClick={handleQuery}
@@ -648,11 +601,9 @@ export const QcRuleSettingView: React.FC<QcRuleSettingViewProps> = ({
                     onChange={(e) => handleRuleTypeChange(e.target.value as QcRuleType)}
                     className="w-full h-7 px-2 bg-white border border-slate-300 rounded text-xs font-medium focus:ring-1 focus:ring-sky-500 focus:border-sky-500 outline-hidden"
                   >
-                    <option value="N-Xs">N-Xs (超差规则)</option>
-                    <option value="R_Xs">R_Xs (极差规则)</option>
-                    <option value="N_T">N_T (趋势规则)</option>
-                    <option value="N_X">N_X (同侧偏离规则)</option>
-                    <option value="(M of N)Xs">(M of N)Xs (多中选规则)</option>
+                    {QC_RULE_TYPE_EXPLANATIONS.map((exp) => (
+                      <option key={exp.type} value={exp.type}>{exp.label}</option>
+                    ))}
                   </select>
                 </div>
               </div>
@@ -742,8 +693,9 @@ export const QcRuleSettingView: React.FC<QcRuleSettingViewProps> = ({
                       onChange={(e) => setFormSeverity(e.target.value as QcRuleSeverity)}
                       className="w-full h-7 px-2 bg-white border border-slate-300 rounded text-xs font-medium focus:ring-1 focus:ring-sky-500 focus:border-sky-500 outline-hidden"
                     >
-                      <option value="警告">警告 (继续质控审查)</option>
-                      <option value="阻断失控">阻断失控 (严禁发报告)</option>
+                      {QC_SEVERITY_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>{opt.label}</option>
+                      ))}
                     </select>
                   </div>
                 )}
@@ -758,9 +710,9 @@ export const QcRuleSettingView: React.FC<QcRuleSettingViewProps> = ({
                     onChange={(e) => setFormErrorType(e.target.value as QcRuleErrorType)}
                     className="w-full h-7 px-2 bg-white border border-slate-300 rounded text-xs font-medium focus:ring-1 focus:ring-sky-500 focus:border-sky-500 outline-hidden"
                   >
-                    <option value="告警审查">告警审查</option>
-                    <option value="随机误差(RE)">随机误差 (RE)</option>
-                    <option value="系统误差(SE)">系统误差 (SE)</option>
+                    {QC_ERROR_TYPE_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>{opt.label}</option>
+                    ))}
                   </select>
                 </div>
 
@@ -771,9 +723,9 @@ export const QcRuleSettingView: React.FC<QcRuleSettingViewProps> = ({
                     onChange={(e) => setFormApplicableLevels(e.target.value)}
                     className="w-full h-7 px-2 bg-white border border-slate-300 rounded text-xs font-medium focus:ring-1 focus:ring-sky-500 focus:border-sky-500 outline-hidden"
                   >
-                    <option value="多水平通用">多水平通用</option>
-                    <option value="双水平(高/低)">双水平 (高/低)</option>
-                    <option value="三水平">三水平</option>
+                    {QC_APPLICABLE_LEVEL_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>{opt.label}</option>
+                    ))}
                   </select>
                 </div>
               </div>
@@ -785,7 +737,7 @@ export const QcRuleSettingView: React.FC<QcRuleSettingViewProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      const exp = RULE_TYPE_EXPLANATIONS.find((e) => e.type === formType);
+                      const exp = QC_RULE_TYPE_EXPLANATIONS.find((e) => e.type === formType);
                       if (exp) setFormDescription(exp.description);
                     }}
                     className="text-[11px] text-sky-600 hover:text-sky-800 transition-colors"
@@ -865,7 +817,7 @@ export const QcRuleSettingView: React.FC<QcRuleSettingViewProps> = ({
             {isExplanationOpen && (
               <>
                 <div className="space-y-2 text-slate-600 leading-relaxed text-[11px] animate-fadeIn">
-                  {RULE_TYPE_EXPLANATIONS.map((exp) => {
+                  {QC_RULE_TYPE_EXPLANATIONS.map((exp) => {
                     const isCurrent = formType === exp.type;
                     return (
                       <div
@@ -951,12 +903,10 @@ export const QcRuleSettingView: React.FC<QcRuleSettingViewProps> = ({
                 onChange={(e) => setFilterType(e.target.value)}
                 className="h-7 px-2 bg-white border border-slate-300 rounded text-xs text-slate-700 outline-hidden"
               >
-                <option value="all">所有规则类型</option>
-                <option value="N-Xs">N-Xs</option>
-                <option value="R_Xs">R_Xs</option>
-                <option value="N_T">N_T</option>
-                <option value="N_X">N_X</option>
-                <option value="(M of N)Xs">(M of N)Xs</option>
+                <option value="all">所有规则类型 ({stats.total})</option>
+                {filterOptions.types.map((opt) => (
+                  <option key={opt.name} value={opt.name}>{opt.name} ({opt.count})</option>
+                ))}
               </select>
 
               {/* Severity filter */}
@@ -965,9 +915,12 @@ export const QcRuleSettingView: React.FC<QcRuleSettingViewProps> = ({
                 onChange={(e) => setFilterSeverity(e.target.value)}
                 className="h-7 px-2 bg-white border border-slate-300 rounded text-xs text-slate-700 outline-hidden"
               >
-                <option value="all">所有判定级别</option>
-                <option value="阻断失控">阻断失控</option>
-                <option value="警告">警告审查</option>
+                <option value="all">所有判定级别 ({stats.total})</option>
+                {filterOptions.severities.map((opt) => (
+                  <option key={opt.name} value={opt.name}>
+                    {opt.name === '警告' ? '警告审查' : opt.name} ({opt.count})
+                  </option>
+                ))}
               </select>
 
               {/* Status filter */}
@@ -976,9 +929,10 @@ export const QcRuleSettingView: React.FC<QcRuleSettingViewProps> = ({
                 onChange={(e) => setFilterStatus(e.target.value)}
                 className="h-7 px-2 bg-white border border-slate-300 rounded text-xs text-slate-700 outline-hidden"
               >
-                <option value="all">全部状态</option>
-                <option value="在用">在用</option>
-                <option value="停用">停用</option>
+                <option value="all">全部状态 ({stats.total})</option>
+                {filterOptions.statuses.map((opt) => (
+                  <option key={opt.name} value={opt.name}>{opt.name} ({opt.count})</option>
+                ))}
               </select>
 
               {/* Add New Rule Button */}
@@ -1162,15 +1116,15 @@ export const QcRuleSettingView: React.FC<QcRuleSettingViewProps> = ({
           <div className="px-4 py-2 bg-slate-50 border-t border-slate-200 flex items-center justify-between text-xs text-slate-600 shrink-0">
             <div className="flex items-center gap-3">
               <span className="font-semibold text-slate-800">
-                合计: <span className="font-mono text-sky-700 font-bold">{filteredRules.length}</span> 条
+                合计: <span className="font-mono text-sky-700 font-bold">{filteredStats.total}</span> 条
               </span>
               <span className="text-slate-400">|</span>
               <span className="text-[11px] text-slate-500">
-                在用规则: <span className="font-mono font-medium text-emerald-700">{filteredRules.filter((r) => r.status === '在用').length}</span> 项
+                在用规则: <span className="font-mono font-medium text-emerald-700">{filteredStats.active}</span> 项
               </span>
               <span className="text-slate-400">|</span>
               <span className="text-[11px] text-slate-500">
-                阻断规则: <span className="font-mono font-medium text-rose-700">{filteredRules.filter((r) => r.severity === '阻断失控' && r.status === '在用').length}</span> 项
+                阻断规则: <span className="font-mono font-medium text-rose-700">{filteredStats.blocking}</span> 项
               </span>
             </div>
 

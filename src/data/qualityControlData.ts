@@ -1,3 +1,13 @@
+import { QcRuleDefinition } from '../types/qualityControl';
+
+// 质控规则类型已抽离到类型层，此处转发导出，旧的导入路径保持可用
+export type {
+  QcRuleType,
+  QcRuleSeverity,
+  QcRuleErrorType,
+  QcRuleDefinition,
+} from '../types/qualityControl';
+
 export interface QcMaterial {
   id: string;
   name: string;
@@ -996,29 +1006,6 @@ export const INITIAL_QC_MATERIAL_DETAILS: QcMaterialDetail[] = [
 export const QC_DEVICE_GROUP_OPTIONS: string[] = Array.from(
   new Set(INITIAL_QC_MATERIAL_DETAILS.map((m) => m.deviceGroup).filter(Boolean))
 );
-
-export type QcRuleType = 'N-Xs' | 'R_Xs' | 'N_T' | 'N_X' | '(M of N)Xs';
-export type QcRuleSeverity = '警告' | '阻断失控';
-export type QcRuleErrorType = '随机误差(RE)' | '系统误差(SE)' | '告警审查';
-
-export interface QcRuleDefinition {
-  id: string;
-  code: string;
-  name: string;
-  ruleType: QcRuleType;
-  paramN?: number;
-  paramX?: number;
-  paramM?: number;
-  paramDisplay: string;
-  severity: QcRuleSeverity;
-  errorType: QcRuleErrorType;
-  applicableLevels: string;
-  description: string;
-  hospitalUnit: string;
-  operator: string;
-  updateTime: string;
-  status: '在用' | '停用';
-}
 
 export const INITIAL_QC_RULE_DEFINITIONS: QcRuleDefinition[] = [
   {
