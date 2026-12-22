@@ -1,9 +1,22 @@
 import React, { useState } from 'react';
+import { INITIAL_WHONET_RECORDS } from '../data/microbiologyWhonetData';
 import {
-  WhonetRecordItem,
-  WhonetAntibioticResult,
-  INITIAL_WHONET_RECORDS,
-} from '../data/microbiologyWhonetData';
+  WHONET_ALL_FILTER,
+  WHONET_AST_INTERP_LABELS,
+  WHONET_DEFAULT_END_DATE,
+  WHONET_DEFAULT_START_DATE,
+  WHONET_EXPORT_FORMATS,
+  WHONET_PAGE_SIZE,
+} from '../data/whonetConfig';
+import { WhonetRecordItem } from '../types/microbiologyWhonet';
+import { buildWhonetFilterOptions } from '../utils/whonetFilterOptions';
+import {
+  countAstByInterp,
+  filterWhonetRecords,
+  summarizeWhonetRecords,
+} from '../utils/whonetSummary';
+import { getTotalPages, paginateRows } from '../utils/pagination';
+import { WhonetSummaryStrip } from './WhonetSummaryStrip';
 import { UserProfile } from '../types/navigation';
 import {
   Search,
@@ -40,14 +53,14 @@ export const MicrobiologyWhonetView: React.FC<MicrobiologyWhonetViewProps> = ({
   triggerAction,
 }) => {
   // Master WHONET records
-  const [records, setRecords] = useState<WhonetRecordItem[]>(INITIAL_WHONET_RECORDS);
+  const records = INITIAL_WHONET_RECORDS;
 
   // Filters
-  const [startDate, setStartDate] = useState<string>('2026-10-01');
-  const [endDate, setEndDate] = useState<string>('2026-10-30');
-  const [sourceFilter, setSourceFilter] = useState<string>('全部');
-  const [specimenFilter, setSpecimenFilter] = useState<string>('全部');
-  const [mdroFilter, setMdroFilter] = useState<string>('全部');
+  const [startDate, setStartDate] = useState<string>(WHONET_DEFAULT_START_DATE);
+  const [endDate, setEndDate] = useState<string>(WHONET_DEFAULT_END_DATE);
+  const [sourceFilter, setSourceFilter] = useState<string>(WHONET_ALL_FILTER);
+  const [specimenFilter, setSpecimenFilter] = useState<string>(WHONET_ALL_FILTER);
+  const [mdroFilter, setMdroFilter] = useState<string>(WHONET_ALL_FILTER);
   const [searchKeyword, setSearchKeyword] = useState<string>('');
 
   // Selected row for Detail Modal
@@ -55,12 +68,11 @@ export const MicrobiologyWhonetView: React.FC<MicrobiologyWhonetViewProps> = ({
 
   // Export Modal state
   const [showExportModal, setShowExportModal] = useState<boolean>(false);
-  const [exportFormat, setExportFormat] = useState<string>('whonet_sqlite');
+  const [exportFormat, setExportFormat] = useState<string>(WHONET_EXPORT_FORMATS[0].value);
   const [maskPatientName, setMaskPatientName] = useState<boolean>(true);
 
-  // Pagination (Strictly 10 items/page)
   const [currentPage, setCurrentPage] = useState<number>(1);
-  const pageSize = 10;
+  const pageSize = WHONET_PAGE_SIZE;
 
   // Toast
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -71,52 +83,32 @@ export const MicrobiologyWhonetView: React.FC<MicrobiologyWhonetViewProps> = ({
     setTimeout(() => setToastMessage(null), 3000);
   };
 
-  // Filter logic
-  const filteredRecords = records.filter((r) => {
-    if (sourceFilter !== '全部' && r.patientSource !== sourceFilter) return false;
-    if (specimenFilter !== '全部' && r.specimen !== specimenFilter) return false;
-    if (mdroFilter !== '全部' && r.mdro !== mdroFilter) return false;
-    if (searchKeyword.trim()) {
-      const q = searchKeyword.trim().toLowerCase();
-      const matchBarcode = r.barcode.toLowerCase().includes(q);
-      const matchName = r.patientName.toLowerCase().includes(q);
-      const matchId = r.patientId.toLowerCase().includes(q);
-      const matchOrg = r.organismName.toLowerCase().includes(q);
-      const matchCode = r.whonetCode.toLowerCase().includes(q);
-      const matchDept = r.department.toLowerCase().includes(q);
-      if (!matchBarcode && !matchName && !matchId && !matchOrg && !matchCode && !matchDept)
-        return false;
-    }
-    return true;
+  // 筛选选项由菌株数据去重生成并带条数，只展示数据里实际出现的值
+  const { sourceOptions, specimenOptions, mdroOptions } = buildWhonetFilterOptions(records);
+
+  // 筛选（含统计区间按报告日期）与顶部汇总共用同一份结果
+  const filteredRecords = filterWhonetRecords(records, {
+    startDate,
+    endDate,
+    sourceFilter,
+    specimenFilter,
+    mdroFilter,
+    searchKeyword,
   });
+  const summary = summarizeWhonetRecords(filteredRecords);
 
-  const totalPages = Math.ceil(filteredRecords.length / pageSize) || 1;
-  const currentTableItems = filteredRecords.slice(
-    (currentPage - 1) * pageSize,
-    currentPage * pageSize
-  );
-
-  // Surveillance Statistics Summary
-  const totalCount = filteredRecords.length;
-  const mdroCount = filteredRecords.filter((r) => r.mdro !== '普通菌株').length;
-  const esblCount = filteredRecords.filter((r) => r.esbl === '阳性(+)').length;
-  const mrsaCount = filteredRecords.filter((r) => r.mdro === 'MRSA').length;
-  const crkpCount = filteredRecords.filter((r) => r.mdro === 'CR-KP' || r.mdro === 'CRE').length;
+  const totalPages = getTotalPages(filteredRecords.length, pageSize);
+  const safePage = Math.min(currentPage, totalPages);
+  const currentTableItems = paginateRows(filteredRecords, safePage, pageSize);
 
   // Handle Export submit
   const handleConfirmExport = () => {
-    let formatLabel = 'WHONET 5.6 数据库格式 (.sqlite)';
-    if (exportFormat === 'carss_excel') {
-      formatLabel = '国家细菌耐药监测网 (CARSS) 标准上报 Excel';
-    } else if (exportFormat === 'chinet_dbf') {
-      formatLabel = '全国真菌/细菌耐药监测网 (CHINET) 规范格式 (.csv)';
-    } else if (exportFormat === 'raw_xlsx') {
-      formatLabel = '原始检验数据明细台账 (.xlsx)';
-    }
-
+    const format =
+      WHONET_EXPORT_FORMATS.find((item) => item.value === exportFormat) ??
+      WHONET_EXPORT_FORMATS[0];
     setShowExportModal(false);
     showLocalNotice(
-      `正在导出 ${formatLabel}（共 ${filteredRecords.length} 条菌株记录，脱敏状态: ${
+      `正在导出 ${format.noticeLabel}（共 ${filteredRecords.length} 条菌株记录，脱敏状态: ${
         maskPatientName ? '已脱敏' : '保留实名'
       }）`
     );
@@ -143,14 +135,14 @@ export const MicrobiologyWhonetView: React.FC<MicrobiologyWhonetViewProps> = ({
               <input
                 type="date"
                 value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
+                onChange={(e) => { setStartDate(e.target.value); setCurrentPage(1); }}
                 className="px-2 py-1 text-xs bg-slate-50 border border-slate-300 rounded-md focus:outline-hidden focus:ring-1 focus:ring-sky-500 font-mono text-slate-700"
               />
               <span className="text-slate-400">~</span>
               <input
                 type="date"
                 value={endDate}
-                onChange={(e) => setEndDate(e.target.value)}
+                onChange={(e) => { setEndDate(e.target.value); setCurrentPage(1); }}
                 className="px-2 py-1 text-xs bg-slate-50 border border-slate-300 rounded-md focus:outline-hidden focus:ring-1 focus:ring-sky-500 font-mono text-slate-700"
               />
             </div>
@@ -166,11 +158,12 @@ export const MicrobiologyWhonetView: React.FC<MicrobiologyWhonetViewProps> = ({
                 }}
                 className="px-2 py-1 text-xs bg-slate-50 border border-slate-300 rounded-md font-medium text-slate-800"
               >
-                <option value="全部">全部来源</option>
-                <option value="住院">住院</option>
-                <option value="ICU">重症监护 (ICU)</option>
-                <option value="急诊">急诊</option>
-                <option value="门诊">门诊</option>
+                <option value={WHONET_ALL_FILTER}>全部来源（{records.length}）</option>
+                {sourceOptions.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}（{option.count}）
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -185,13 +178,12 @@ export const MicrobiologyWhonetView: React.FC<MicrobiologyWhonetViewProps> = ({
                 }}
                 className="px-2 py-1 text-xs bg-slate-50 border border-slate-300 rounded-md font-medium text-slate-800"
               >
-                <option value="全部">全部标本</option>
-                <option value="血液">血液</option>
-                <option value="痰液">痰液</option>
-                <option value="尿液">尿液</option>
-                <option value="创面脓液">创面脓液</option>
-                <option value="穿刺液">穿刺液</option>
-                <option value="脑脊液">脑脊液</option>
+                <option value={WHONET_ALL_FILTER}>全部标本（{records.length}）</option>
+                {specimenOptions.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}（{option.count}）
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -206,13 +198,12 @@ export const MicrobiologyWhonetView: React.FC<MicrobiologyWhonetViewProps> = ({
                 }}
                 className="px-2 py-1 text-xs bg-slate-50 border border-slate-300 rounded-md font-medium text-slate-800"
               >
-                <option value="全部">全部表型</option>
-                <option value="CR-KP">CR-KP (耐碳青霉烯克雷伯菌)</option>
-                <option value="MRSA">MRSA (耐甲氧西林金葡菌)</option>
-                <option value="XDR-AB">XDR-AB (泛耐药不动杆菌)</option>
-                <option value="VRE">VRE (耐万古霉素肠球菌)</option>
-                <option value="CR-PA">CR-PA (耐碳青霉烯铜绿假单胞菌)</option>
-                <option value="普通菌株">非多重耐药菌</option>
+                <option value={WHONET_ALL_FILTER}>全部表型（{records.length}）</option>
+                {mdroOptions.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}（{option.count}）
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -244,10 +235,13 @@ export const MicrobiologyWhonetView: React.FC<MicrobiologyWhonetViewProps> = ({
 
             <button
               onClick={() => {
-                setSourceFilter('全部');
-                setSpecimenFilter('全部');
-                setMdroFilter('全部');
+                setStartDate(WHONET_DEFAULT_START_DATE);
+                setEndDate(WHONET_DEFAULT_END_DATE);
+                setSourceFilter(WHONET_ALL_FILTER);
+                setSpecimenFilter(WHONET_ALL_FILTER);
+                setMdroFilter(WHONET_ALL_FILTER);
                 setSearchKeyword('');
+                setCurrentPage(1);
                 showLocalNotice('已重置WHONET查询筛选条件');
               }}
               className="p-1.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-600 hover:text-sky-600 transition-colors"
@@ -277,23 +271,7 @@ export const MicrobiologyWhonetView: React.FC<MicrobiologyWhonetViewProps> = ({
               <span>世界卫生组织 WHONET / 国家细菌耐药监测网 (CARSS) 数据直报专栏</span>
             </span>
 
-            <div className="flex items-center gap-2">
-              <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
-                总菌株数: {totalCount}
-              </span>
-              <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
-                多重耐药(MDRO): {mdroCount} ({((mdroCount / (totalCount || 1)) * 100).toFixed(1)}%)
-              </span>
-              <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-purple-50 text-purple-700 border border-purple-200">
-                ESBL(+): {esblCount}
-              </span>
-              <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
-                MRSA: {mrsaCount}
-              </span>
-              <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-red-50 text-red-700 border border-red-200">
-                CRE/CRKP: {crkpCount}
-              </span>
-            </div>
+            <WhonetSummaryStrip summary={summary} />
           </div>
 
           <div className="text-[11px] text-slate-500 font-sans">
@@ -522,24 +500,24 @@ export const MicrobiologyWhonetView: React.FC<MicrobiologyWhonetViewProps> = ({
               </span>
               <span className="text-slate-300">|</span>
               <span>
-                每页固定 <strong className="text-slate-900 font-mono">10</strong> 条
+                每页固定 <strong className="text-slate-900 font-mono">{pageSize}</strong> 条
               </span>
             </div>
 
             <div className="flex items-center gap-2">
               <button
-                disabled={currentPage === 1}
-                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                disabled={safePage === 1}
+                onClick={() => setCurrentPage(Math.max(1, safePage - 1))}
                 className="p-1 rounded border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
               <span>
-                第 <strong className="text-slate-900 font-mono">{currentPage}</strong> / {totalPages} 页
+                第 <strong className="text-slate-900 font-mono">{safePage}</strong> / {totalPages} 页
               </span>
               <button
-                disabled={currentPage === totalPages}
-                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                disabled={safePage === totalPages}
+                onClick={() => setCurrentPage(Math.min(totalPages, safePage + 1))}
                 className="p-1 rounded border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700"
               >
                 <ChevronRight className="w-4 h-4" />
@@ -702,6 +680,10 @@ export const MicrobiologyWhonetView: React.FC<MicrobiologyWhonetViewProps> = ({
                   </h4>
                   <span className="text-[11px] text-slate-500">
                     共测试 <strong className="text-slate-900 font-mono">{detailItem.astList.length}</strong> 种抗生素
+                    （耐药 {countAstByInterp(detailItem.astList).R} · 中介{' '}
+                    {countAstByInterp(detailItem.astList).I +
+                      countAstByInterp(detailItem.astList).SDD}{' '}
+                    · 敏感 {countAstByInterp(detailItem.astList).S}）
                   </span>
                 </div>
 
@@ -712,7 +694,7 @@ export const MicrobiologyWhonetView: React.FC<MicrobiologyWhonetViewProps> = ({
                       className={`p-2.5 rounded-lg border flex flex-col justify-between space-y-1 transition-all ${
                         ast.interp === 'R'
                           ? 'bg-rose-50/60 border-rose-200'
-                          : ast.interp === 'I'
+                          : ast.interp === 'I' || ast.interp === 'SDD'
                           ? 'bg-amber-50/60 border-amber-200'
                           : 'bg-emerald-50/60 border-emerald-200'
                       }`}
@@ -725,16 +707,12 @@ export const MicrobiologyWhonetView: React.FC<MicrobiologyWhonetViewProps> = ({
                           className={`px-1.5 py-0.2 rounded text-[10px] font-bold ${
                             ast.interp === 'R'
                               ? 'bg-rose-600 text-white'
-                              : ast.interp === 'I'
+                              : ast.interp === 'I' || ast.interp === 'SDD'
                               ? 'bg-amber-600 text-white'
                               : 'bg-emerald-600 text-white'
                           }`}
                         >
-                          {ast.interp === 'R'
-                            ? '耐药 (R)'
-                            : ast.interp === 'I'
-                            ? '中介 (I)'
-                            : '敏感 (S)'}
+                          {WHONET_AST_INTERP_LABELS[ast.interp]}
                         </span>
                       </div>
                       <div className="font-bold text-slate-900 truncate" title={ast.drugName}>
@@ -799,56 +777,25 @@ export const MicrobiologyWhonetView: React.FC<MicrobiologyWhonetViewProps> = ({
               <div>
                 <label className="block text-slate-600 font-medium mb-1.5">选择导出数据标准与格式：</label>
                 <div className="space-y-2">
-                  <label className="flex items-center gap-2 p-2.5 rounded-lg border border-slate-200 hover:bg-slate-50 cursor-pointer">
-                    <input
-                      type="radio"
-                      name="exportFmt"
-                      value="whonet_sqlite"
-                      checked={exportFormat === 'whonet_sqlite'}
-                      onChange={() => setExportFormat('whonet_sqlite')}
-                      className="text-sky-600 focus:ring-sky-500"
-                    />
-                    <div>
-                      <strong className="text-slate-900 block">WHONET 5.6 数据库格式 (.sqlite / BacLink)</strong>
-                      <span className="text-slate-500 text-[11px]">
-                        完全兼容世界卫生组织 WHONET 分析软件标准菌株库。
-                      </span>
-                    </div>
-                  </label>
-
-                  <label className="flex items-center gap-2 p-2.5 rounded-lg border border-slate-200 hover:bg-slate-50 cursor-pointer">
-                    <input
-                      type="radio"
-                      name="exportFmt"
-                      value="carss_excel"
-                      checked={exportFormat === 'carss_excel'}
-                      onChange={() => setExportFormat('carss_excel')}
-                      className="text-sky-600 focus:ring-sky-500"
-                    />
-                    <div>
-                      <strong className="text-slate-900 block">国家细菌耐药监测网 (CARSS) 标准模板 (.xlsx)</strong>
-                      <span className="text-slate-500 text-[11px]">
-                        国家卫健委细菌耐药网直报标准，包含标本编号与耐药表型字段。
-                      </span>
-                    </div>
-                  </label>
-
-                  <label className="flex items-center gap-2 p-2.5 rounded-lg border border-slate-200 hover:bg-slate-50 cursor-pointer">
-                    <input
-                      type="radio"
-                      name="exportFmt"
-                      value="chinet_dbf"
-                      checked={exportFormat === 'chinet_dbf'}
-                      onChange={() => setExportFormat('chinet_dbf')}
-                      className="text-sky-600 focus:ring-sky-500"
-                    />
-                    <div>
-                      <strong className="text-slate-900 block">CHINET 耐药监测网规范格式 (.csv)</strong>
-                      <span className="text-slate-500 text-[11px]">
-                        全国真菌与细菌耐药监测网络数据接口规范。
-                      </span>
-                    </div>
-                  </label>
+                  {WHONET_EXPORT_FORMATS.map((format) => (
+                    <label
+                      key={format.value}
+                      className="flex items-center gap-2 p-2.5 rounded-lg border border-slate-200 hover:bg-slate-50 cursor-pointer"
+                    >
+                      <input
+                        type="radio"
+                        name="exportFmt"
+                        value={format.value}
+                        checked={exportFormat === format.value}
+                        onChange={() => setExportFormat(format.value)}
+                        className="text-sky-600 focus:ring-sky-500"
+                      />
+                      <div>
+                        <strong className="text-slate-900 block">{format.title}</strong>
+                        <span className="text-slate-500 text-[11px]">{format.description}</span>
+                      </div>
+                    </label>
+                  ))}
                 </div>
               </div>
 

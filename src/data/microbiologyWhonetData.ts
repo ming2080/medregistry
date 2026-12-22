@@ -1,34 +1,9 @@
-export interface WhonetAntibioticResult {
-  drugCode: string; // WHONET 抗生素缩写 (如 AMP, MEM, CIP, VAN, LZD)
-  drugName: string; // 中文名称 (如 氨苄西林, 美罗培南, 环丙沙星, 万古霉素, 利奈唑胺)
-  micOrDisk: string; // 实测值 (如 <=0.25 ug/mL 或 26 mm)
-  interp: 'S' | 'I' | 'R' | 'SDD'; // 解释 (敏感 / 中介 / 耐药 / 剂量依赖敏感)
-}
+import { WhonetRecordItem } from '../types/microbiologyWhonet';
 
-export interface WhonetRecordItem {
-  id: string;
-  patientSource: '住院' | '门诊' | '急诊' | 'ICU'; // 患者来源
-  barcode: string; // 条码号
-  patientId: string; // 患者标识 / 病历号
-  patientName: string; // 姓名 (真实规范人名)
-  gender: '男' | '女'; // 性别
-  age: string; // 年龄
-  specimen: string; // 标本
-  department: string; // 科室
-  diagnosis: string; // 诊断
-  reportTime: string; // 报告时间 (近期时间 2026年10月)
-  sampleTime: string; // 采样时间
-  cultureDescription: string; // 培养描述
-  esbl: '阳性(+)' | '阴性(-)' | '未做'; // 超广谱β内酰胺酶
-  oxacillinScreen: '阳性(+)' | '阴性(-)' | '未做'; // 苯唑西林筛选试验 (MRSA初筛)
-  mdro: 'CR-KP' | 'MRSA' | 'XDR-AB' | 'VRE' | 'CRE' | 'CR-PA' | '普通菌株'; // 多重耐药分类
-  vancomycinResistant: '敏感' | '耐药' | '未做'; // 耐万古霉素
-  organismName: string; // 微生物中文名称与拉丁学名
-  whonetCode: string; // WHONET标准3-字母代码 (如 eco, kpn, sau, pae, aba, efa)
-  tester: string; // 检验人
-  reviewer: string; // 审核人
-  astList: WhonetAntibioticResult[]; // 药敏明细谱
-}
+export type {
+  WhonetAntibioticResult,
+  WhonetRecordItem,
+} from '../types/microbiologyWhonet';
 
 export const INITIAL_WHONET_RECORDS: WhonetRecordItem[] = [
   {
