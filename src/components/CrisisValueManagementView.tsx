@@ -26,12 +26,23 @@ import {
 } from './MenuIcon';
 import { UserProfile } from '../types/navigation';
 import {
-  CrisisManagementItem,
   INITIAL_CRISIS_ITEMS,
-  CrisisFlowRecord,
   getCrisisStatusOptions,
   getCrisisTypeOptions,
 } from '../data/crisisManagementData';
+import type {
+  CrisisFlowRecord,
+  CrisisManagementItem,
+} from '../types/crisisValue';
+import {
+  getCrisisDepartmentOptions,
+  getCrisisSourceOptions,
+} from '../utils/crisisFilterOptions';
+import {
+  isCrisisInDateRange,
+  summarizeCrisisItems,
+} from '../utils/crisisSummary';
+import { CrisisSummaryStrip } from './CrisisSummaryStrip';
 
 interface CrisisValueManagementViewProps {
   user: UserProfile;
@@ -51,6 +62,8 @@ export const CrisisValueManagementView: React.FC<CrisisValueManagementViewProps>
   const [statusFilter, setStatusFilter] = useState<string>('全部');
   const [typeFilter, setTypeFilter] = useState<string>('全部');
   const [barcodeFilter, setBarcodeFilter] = useState<string>('');
+  const [departmentFilter, setDepartmentFilter] = useState<string>('全部');
+  const [sourceFilter, setSourceFilter] = useState<string>('全部');
   const [dateStart, setDateStart] = useState<string>('2026-10-28');
   const [dateEnd, setDateEnd] = useState<string>('2026-10-29');
 
@@ -75,22 +88,45 @@ export const CrisisValueManagementView: React.FC<CrisisValueManagementViewProps>
         item.patient.name.includes(barcodeFilter) ||
         item.patient.medicalRecordNo.includes(barcodeFilter) ||
         item.testResult.toLowerCase().includes(barcodeFilter.toLowerCase());
-      return matchStatus && matchType && matchBarcode;
+      const matchDepartment =
+        departmentFilter === '全部' || item.department === departmentFilter;
+      const matchSource =
+        sourceFilter === '全部' || item.patient.source === sourceFilter;
+      const matchDate = isCrisisInDateRange(item, dateStart, dateEnd);
+      return (
+        matchStatus &&
+        matchType &&
+        matchBarcode &&
+        matchDepartment &&
+        matchSource &&
+        matchDate
+      );
     });
-  }, [items, statusFilter, typeFilter, barcodeFilter]);
+  }, [
+    items,
+    statusFilter,
+    typeFilter,
+    barcodeFilter,
+    departmentFilter,
+    sourceFilter,
+    dateStart,
+    dateEnd,
+  ]);
 
   // 筛选下拉选项：由当前数据统计各状态/类型条数，零条选项仍保留
   const statusOptions = useMemo(() => getCrisisStatusOptions(items), [items]);
   const typeOptions = useMemo(() => getCrisisTypeOptions(items), [items]);
+  const departmentOptions = useMemo(
+    () => getCrisisDepartmentOptions(items),
+    [items],
+  );
+  const sourceOptions = useMemo(() => getCrisisSourceOptions(items), [items]);
 
-  // 表头统计：一次遍历汇总各状态条数，供提示条展示
-  const statusSummary = useMemo(() => {
-    const summary = { 待处理: 0, 已通知: 0, 已反馈: 0, 已忽略: 0 };
-    items.forEach((item) => {
-      summary[item.status] += 1;
-    });
-    return summary;
-  }, [items]);
+  // 表头汇总：由筛选后列表一次遍历推导，筛选变化时实时联动
+  const filteredSummary = useMemo(
+    () => summarizeCrisisItems(filteredItems),
+    [filteredItems],
+  );
 
   // Active / Selected item
   const currentItem = useMemo(() => {
@@ -297,6 +333,40 @@ export const CrisisValueManagementView: React.FC<CrisisValueManagementViewProps>
               </select>
             </div>
 
+            {/* 临床科室筛选 */}
+            <div className="flex items-center gap-1.5">
+              <span className="text-slate-600 font-medium whitespace-nowrap">临床科室:</span>
+              <select
+                value={departmentFilter}
+                onChange={(e) => setDepartmentFilter(e.target.value)}
+                className="h-8 px-2.5 bg-slate-50 border border-slate-300 rounded text-slate-800 text-xs focus:ring-1 focus:ring-sky-500 focus:bg-white transition-colors"
+              >
+                <option value="全部">全部科室 ({items.length} 条)</option>
+                {departmentOptions.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label} ({option.count} 条)
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* 患者来源筛选 */}
+            <div className="flex items-center gap-1.5">
+              <span className="text-slate-600 font-medium whitespace-nowrap">患者来源:</span>
+              <select
+                value={sourceFilter}
+                onChange={(e) => setSourceFilter(e.target.value)}
+                className="h-8 px-2.5 bg-slate-50 border border-slate-300 rounded text-slate-800 text-xs focus:ring-1 focus:ring-sky-500 focus:bg-white transition-colors"
+              >
+                <option value="全部">全部来源 ({items.length} 条)</option>
+                {sourceOptions.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label} ({option.count} 条)
+                  </option>
+                ))}
+              </select>
+            </div>
+
             {/* 查询时间范围 */}
             <div className="flex items-center gap-1">
               <span className="text-slate-600 font-medium whitespace-nowrap">查询时间:</span>
@@ -336,6 +406,10 @@ export const CrisisValueManagementView: React.FC<CrisisValueManagementViewProps>
                 setBarcodeFilter('');
                 setStatusFilter('全部');
                 setTypeFilter('全部');
+                setDepartmentFilter('全部');
+                setSourceFilter('全部');
+                setDateStart('2026-10-28');
+                setDateEnd('2026-10-29');
                 triggerAction('危急值队列数据已实时同步最新检验仪器接口');
               }}
               className="h-8 w-8 flex items-center justify-center border border-slate-300 hover:bg-slate-100 text-slate-600 rounded transition-colors"
@@ -389,33 +463,10 @@ export const CrisisValueManagementView: React.FC<CrisisValueManagementViewProps>
       <div className="flex-1 min-h-0 p-3 overflow-hidden flex flex-col">
         <div className="flex-1 flex flex-col h-full min-h-0 bg-white rounded-xl border border-slate-200/90 shadow-xs overflow-hidden">
           {/* 表头统计与提示条 */}
-          <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
-            <div className="flex items-center gap-3">
-              <span className="font-bold text-slate-900 text-xs">临生免系统 - 危急值全流程闭环管理</span>
-              <span className="px-2 py-0.5 rounded-full text-[11px] bg-slate-200/80 text-slate-700 font-mono">
-                共 {filteredItems.length} 条记录
-              </span>
-              <span className="text-slate-300">·</span>
-              <span className="text-xs text-rose-600 font-semibold flex items-center gap-1">
-                <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping" />
-                待处理: {statusSummary['待处理']} 条
-              </span>
-              <span className="text-slate-300">·</span>
-              <span className="text-xs text-sky-600">
-                已通知: {statusSummary['已通知']} 条
-              </span>
-              <span className="text-slate-300">·</span>
-              <span className="text-xs text-emerald-600">
-                已闭环反馈: {statusSummary['已反馈']} 条
-              </span>
-            </div>
-
-            <div className="flex items-center gap-3 text-xs text-slate-500">
-              <span>已勾选: <strong className="font-mono text-sky-700">{selectedRowIds.length}</strong> 条</span>
-              <span className="text-slate-300">|</span>
-              <span className="text-slate-500 text-[11px]">点击表格任意行或“详情/处置”按钮即可弹窗查看患者档案与流转闭环</span>
-            </div>
-          </div>
+          <CrisisSummaryStrip
+            summary={filteredSummary}
+            selectedCount={selectedRowIds.length}
+          />
 
           {/* 表格主体 */}
           <div className="flex-1 min-h-0 overflow-auto">
