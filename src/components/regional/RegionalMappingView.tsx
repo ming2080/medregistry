@@ -14,6 +14,23 @@ import {
 } from '../../data/regionalLabData';
 import { UserProfile } from '../../types/navigation';
 import {
+  RegionalMappingStatusFilter,
+  RegionalMappingType,
+} from '../../types/regionalMapping';
+import {
+  REGIONAL_MAPPING_CATEGORIES,
+  REGIONAL_MAPPING_STATUS_LABELS,
+} from '../../data/regionalMappingConfig';
+import {
+  filterRegionalMappings,
+  findRegionalAutoMatch,
+  regionalMappingStats,
+  regionalMappingStatusOptions,
+  regionalPartnerCounts,
+} from '../../utils/regionalMappingSummary';
+import { countedOptions } from '../../utils/countedOptions';
+import { RegionalMappingSidebar } from './RegionalMappingSidebar';
+import {
   Search,
   Filter,
   RefreshCw,
@@ -28,12 +45,9 @@ import {
   Edit2,
   Trash2,
   Building2,
-  SlidersHorizontal,
   X,
   Check,
   Save,
-  FileText,
-  Boxes,
   HelpCircle,
   Play
 } from '../MenuIcon';
@@ -43,14 +57,12 @@ interface RegionalMappingViewProps {
   triggerAction: (text: string) => void;
 }
 
-type MappingType = 'apply_item' | 'specimen_type';
-
 export const RegionalMappingView: React.FC<RegionalMappingViewProps> = ({
   user,
   triggerAction,
 }) => {
   // Left side category toggle (申请项目 vs 标本类型)
-  const [activeMappingType, setActiveMappingType] = useState<MappingType>('apply_item');
+  const [activeMappingType, setActiveMappingType] = useState<RegionalMappingType>('apply_item');
 
   // Top header selectors
   const [selectedPartnerId, setSelectedPartnerId] = useState<string>('P01');
@@ -62,7 +74,7 @@ export const RegionalMappingView: React.FC<RegionalMappingViewProps> = ({
 
   // Filters & search
   const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'matched' | 'unmatched'>('all');
+  const [statusFilter, setStatusFilter] = useState<RegionalMappingStatusFilter>('all');
 
   // Modals state
   const [isAutoMatchModalOpen, setIsAutoMatchModalOpen] = useState(false);
@@ -85,60 +97,76 @@ export const RegionalMappingView: React.FC<RegionalMappingViewProps> = ({
     return RECEIVING_HOSPITALS.find((r) => r.id === selectedReceivingId) || RECEIVING_HOSPITALS[0];
   }, [selectedReceivingId]);
 
-  // Filtered Item mappings
-  const filteredItemMappings = useMemo(() => {
-    return itemMappings.filter((item) => {
-      if (item.partnerId !== selectedPartnerId) return false;
-      if (statusFilter !== 'all' && item.status !== statusFilter) return false;
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
-        const match =
-          item.partnerItemName.toLowerCase().includes(q) ||
-          item.partnerItemCode.toLowerCase().includes(q) ||
-          item.centerItemName.toLowerCase().includes(q) ||
-          item.centerItemCode.toLowerCase().includes(q);
-        if (!match) return false;
-      }
-      return true;
-    });
-  }, [itemMappings, selectedPartnerId, statusFilter, searchQuery]);
+  // Filtered mappings（搜索覆盖编码、名称、英文名、标本/试管、互认级别与核对人）
+  const filteredItemMappings = useMemo(
+    () =>
+      filterRegionalMappings(itemMappings, selectedPartnerId, statusFilter, searchQuery, (item) => [
+        item.partnerItemName,
+        item.partnerItemCode,
+        item.partnerItemEn,
+        item.centerItemName,
+        item.centerItemCode,
+        item.centerItemEn,
+        item.specimenType,
+        item.mutualRecogLevel,
+        item.reviewer,
+      ]),
+    [itemMappings, selectedPartnerId, statusFilter, searchQuery]
+  );
 
-  // Filtered Specimen mappings
-  const filteredSpecimenMappings = useMemo(() => {
-    return specimenMappings.filter((item) => {
-      if (item.partnerId !== selectedPartnerId) return false;
-      if (statusFilter !== 'all' && item.status !== statusFilter) return false;
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
-        const match =
-          item.partnerSpecimenName.toLowerCase().includes(q) ||
-          item.partnerSpecimenCode.toLowerCase().includes(q) ||
-          item.centerSpecimenName.toLowerCase().includes(q) ||
-          item.centerSpecimenCode.toLowerCase().includes(q);
-        if (!match) return false;
-      }
-      return true;
-    });
-  }, [specimenMappings, selectedPartnerId, statusFilter, searchQuery]);
+  const filteredSpecimenMappings = useMemo(
+    () =>
+      filterRegionalMappings(
+        specimenMappings,
+        selectedPartnerId,
+        statusFilter,
+        searchQuery,
+        (item) => [
+          item.partnerSpecimenName,
+          item.partnerSpecimenCode,
+          item.centerSpecimenName,
+          item.centerSpecimenCode,
+          item.tubeType,
+          item.transportCondition,
+          item.reviewer,
+        ]
+      ),
+    [specimenMappings, selectedPartnerId, statusFilter, searchQuery]
+  );
 
-  // Statistics for top progress
-  const itemStats = useMemo(() => {
-    const forPartner = itemMappings.filter((m) => m.partnerId === selectedPartnerId);
-    const total = forPartner.length;
-    const matched = forPartner.filter((m) => m.status === 'matched').length;
-    const unmatched = total - matched;
-    const rate = total > 0 ? ((matched / total) * 100).toFixed(1) : '0';
-    return { total, matched, unmatched, rate };
-  }, [itemMappings, selectedPartnerId]);
+  // Statistics for top progress（待审核单列，不并入未对照）
+  const itemStats = useMemo(
+    () => regionalMappingStats(itemMappings, selectedPartnerId),
+    [itemMappings, selectedPartnerId]
+  );
+  const specimenStats = useMemo(
+    () => regionalMappingStats(specimenMappings, selectedPartnerId),
+    [specimenMappings, selectedPartnerId]
+  );
 
-  const specimenStats = useMemo(() => {
-    const forPartner = specimenMappings.filter((m) => m.partnerId === selectedPartnerId);
-    const total = forPartner.length;
-    const matched = forPartner.filter((m) => m.status === 'matched').length;
-    const unmatched = total - matched;
-    const rate = total > 0 ? ((matched / total) * 100).toFixed(1) : '0';
-    return { total, matched, unmatched, rate };
-  }, [specimenMappings, selectedPartnerId]);
+  // 状态筛选选项由当前机构当前分类数据生成并带条数（含数据里有的待审核）
+  const statusOptions = useMemo(
+    () =>
+      regionalMappingStatusOptions<RegionalMappingItem | RegionalSpecimenMappingItem>(
+        activeMappingType === 'apply_item' ? itemMappings : specimenMappings,
+        selectedPartnerId,
+        statusFilter
+      ),
+    [activeMappingType, itemMappings, specimenMappings, selectedPartnerId, statusFilter]
+  );
+
+  // 送检医院下拉条数由对照数据推导
+  const partnerItemCounts = useMemo(() => regionalPartnerCounts(itemMappings), [itemMappings]);
+  const partnerSpecimenCounts = useMemo(
+    () => regionalPartnerCounts(specimenMappings),
+    [specimenMappings]
+  );
+
+  // 编辑弹窗互认级别选项由项目对照数据去重生成
+  const mutualRecogOptions = useMemo(
+    () => countedOptions(itemMappings, (item) => item.mutualRecogLevel),
+    [itemMappings]
+  );
 
   // Handle in-place dropdown change for "接收医院项目名称" / "接收医院项目编码"
   const handleItemCenterNameChange = (id: string, centerName: string) => {
@@ -222,45 +250,66 @@ export const RegionalMappingView: React.FC<RegionalMappingViewProps> = ({
   };
 
   const handleApplyAutoMatch = () => {
+    // 按名称相似度在中心标准库里找最相近的一项，找不到保持未对照，不硬配
     if (activeMappingType === 'apply_item') {
       let matchedCount = 0;
+      let unmatchedCount = 0;
       setItemMappings((prev) =>
         prev.map((m) => {
-          if (m.partnerId === selectedPartnerId && (!m.centerItemCode || m.status === 'unmatched')) {
-            matchedCount++;
-            return {
-              ...m,
-              centerItemCode: '10025',
-              centerItemName: '心肌酶谱五项',
-              status: 'matched',
-              reviewer: user.name,
-              updateTime: '2026-10-30 09:40',
-            };
+          if (m.partnerId !== selectedPartnerId || m.status === 'matched') return m;
+          const center = findRegionalAutoMatch(m.partnerItemName, CENTRAL_STANDARD_ITEMS, (c) => c.name);
+          if (!center) {
+            unmatchedCount++;
+            return m;
           }
-          return m;
+          matchedCount++;
+          return {
+            ...m,
+            centerItemCode: center.code,
+            centerItemName: center.name,
+            status: 'matched' as const,
+            reviewer: user.name,
+            updateTime: '2026-10-30 09:40',
+          };
         })
       );
-      triggerAction(`智能匹配引擎已成功自动建立 ${matchedCount || 2} 项申请项目对照规则！`);
+      triggerAction(
+        matchedCount > 0
+          ? `智能匹配引擎已成功自动建立 ${matchedCount} 项申请项目对照规则${unmatchedCount > 0 ? `，另有 ${unmatchedCount} 项未找到相近中心项目、保持未对照` : ''}！`
+          : '智能匹配未找到与未对照项目相近的中心标准项目，未建立新对照，请手工选择。'
+      );
     } else {
       let matchedCount = 0;
+      let unmatchedCount = 0;
       setSpecimenMappings((prev) =>
         prev.map((m) => {
-          if (m.partnerId === selectedPartnerId && (!m.centerSpecimenCode || m.status === 'unmatched')) {
-            matchedCount++;
-            return {
-              ...m,
-              centerSpecimenCode: 'SPEC_11',
-              centerSpecimenName: '胸腔/腹腔积液',
-              tubeType: '无菌抗凝管',
-              status: 'matched',
-              reviewer: user.name,
-              updateTime: '2026-10-30 09:40',
-            };
+          if (m.partnerId !== selectedPartnerId || m.status === 'matched') return m;
+          const center = findRegionalAutoMatch(
+            m.partnerSpecimenName,
+            CENTRAL_STANDARD_SPECIMENS,
+            (c) => c.name
+          );
+          if (!center) {
+            unmatchedCount++;
+            return m;
           }
-          return m;
+          matchedCount++;
+          return {
+            ...m,
+            centerSpecimenCode: center.code,
+            centerSpecimenName: center.name,
+            tubeType: center.tubeType,
+            status: 'matched' as const,
+            reviewer: user.name,
+            updateTime: '2026-10-30 09:40',
+          };
         })
       );
-      triggerAction(`智能匹配引擎已成功建立 ${matchedCount || 1} 项标本类型对照！`);
+      triggerAction(
+        matchedCount > 0
+          ? `智能匹配引擎已成功建立 ${matchedCount} 项标本类型对照${unmatchedCount > 0 ? `，另有 ${unmatchedCount} 项未找到相近中心标本类型、保持未对照` : ''}！`
+          : '智能匹配未找到与未对照标本相近的中心标本类型，未建立新对照，请手工选择。'
+      );
     }
     setIsAutoMatchModalOpen(false);
   };
@@ -353,108 +402,16 @@ export const RegionalMappingView: React.FC<RegionalMappingViewProps> = ({
 
   return (
     <div className="flex-1 flex h-full min-h-0 bg-slate-100 overflow-hidden">
-      {/* =========================================================================
-          LEFT SIDEBAR: 对照类型 (Matches user screenshot: 申请项目 / 标本类型)
-          ========================================================================= */}
-      <div className="w-56 bg-white border-r border-slate-200 flex flex-col shrink-0 shadow-2xs">
-        {/* Header */}
-        <div className="p-3.5 border-b border-slate-200 bg-slate-50/60">
-          <div className="flex items-center justify-between">
-            <span className="font-bold text-sm text-sky-700 tracking-wide flex items-center gap-1.5">
-              <SlidersHorizontal className="w-4 h-4 text-sky-600" />
-              <span>对照类型</span>
-            </span>
-            <span className="text-[10px] text-slate-400 font-mono">2大分类</span>
-          </div>
-          <p className="text-[11px] text-slate-500 mt-1 leading-snug">
-            点击切换左侧分类，右侧列表同步刷新
-          </p>
-        </div>
-
-        {/* Category Items List */}
-        <div className="p-2 space-y-1.5 flex-1 overflow-y-auto">
-          {/* 1. 申请项目 */}
-          <div
-            onClick={() => {
-              setActiveMappingType('apply_item');
-              triggerAction('已切换至：申请项目对照列表');
-            }}
-            className={`flex items-center justify-between px-3 py-2.5 rounded-lg cursor-pointer transition-all ${
-              activeMappingType === 'apply_item'
-                ? 'bg-sky-50 text-sky-800 font-bold border border-sky-200 shadow-xs'
-                : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900 border border-transparent'
-            }`}
-          >
-            <div className="flex items-center gap-2 min-w-0">
-              <FileText
-                className={`w-4 h-4 shrink-0 ${
-                  activeMappingType === 'apply_item' ? 'text-sky-600' : 'text-slate-400'
-                }`}
-              />
-              <span className="truncate text-xs">申请项目</span>
-            </div>
-            <span
-              className={`text-[11px] px-1.5 py-0.2 rounded-full font-mono ${
-                activeMappingType === 'apply_item'
-                  ? 'bg-sky-200/80 text-sky-900 font-semibold'
-                  : 'bg-slate-100 text-slate-500'
-              }`}
-            >
-              {itemStats.total}
-            </span>
-          </div>
-
-          {/* 2. 标本类型 */}
-          <div
-            onClick={() => {
-              setActiveMappingType('specimen_type');
-              triggerAction('已切换至：标本类型对照列表');
-            }}
-            className={`flex items-center justify-between px-3 py-2.5 rounded-lg cursor-pointer transition-all ${
-              activeMappingType === 'specimen_type'
-                ? 'bg-sky-50 text-sky-800 font-bold border border-sky-200 shadow-xs'
-                : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900 border border-transparent'
-            }`}
-          >
-            <div className="flex items-center gap-2 min-w-0">
-              <Boxes
-                className={`w-4 h-4 shrink-0 ${
-                  activeMappingType === 'specimen_type' ? 'text-sky-600' : 'text-slate-400'
-                }`}
-              />
-              <span className="truncate text-xs">标本类型</span>
-            </div>
-            <span
-              className={`text-[11px] px-1.5 py-0.2 rounded-full font-mono ${
-                activeMappingType === 'specimen_type'
-                  ? 'bg-sky-200/80 text-sky-900 font-semibold'
-                  : 'bg-slate-100 text-slate-500'
-              }`}
-            >
-              {specimenStats.total}
-            </span>
-          </div>
-        </div>
-
-        {/* Bottom Partner Mini Status Card */}
-        <div className="p-3 border-t border-slate-200 bg-slate-50 text-xs space-y-1.5">
-          <div className="text-[11px] text-slate-500">当前对照匹配率</div>
-          <div className="flex items-center justify-between">
-            <span className="font-bold text-slate-800 font-mono text-sm">
-              {activeMappingType === 'apply_item' ? itemStats.rate : specimenStats.rate}%
-            </span>
-            <span className="text-[10px] text-emerald-600 font-medium">双向接口畅通</span>
-          </div>
-          <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden">
-            <div
-              className="bg-sky-600 h-full rounded-full transition-all duration-300"
-              style={{
-                width: `${activeMappingType === 'apply_item' ? itemStats.rate : specimenStats.rate}%`,
-              }}
-            />
-          </div>
-        </div>
-      </div>
+      <RegionalMappingSidebar
+        activeMappingType={activeMappingType}
+        statsByType={{ apply_item: itemStats, specimen_type: specimenStats }}
+        onSelectType={(type) => {
+          setActiveMappingType(type);
+          triggerAction(
+            `已切换至：${REGIONAL_MAPPING_CATEGORIES.find((c) => c.type === type)?.label}对照列表`
+          );
+        }}
+      />
 
       {/* =========================================================================
           RIGHT MAIN AREA: Header with 送检医院, 接收医院, 对照, 保存, 导入
@@ -473,7 +430,8 @@ export const RegionalMappingView: React.FC<RegionalMappingViewProps> = ({
               >
                 {REGIONAL_PARTNERS.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.name}
+                    {p.name}（项目 {partnerItemCounts.get(p.id) ?? 0} · 标本{' '}
+                    {partnerSpecimenCounts.get(p.id) ?? 0}）
                   </option>
                 ))}
               </select>
@@ -547,7 +505,7 @@ export const RegionalMappingView: React.FC<RegionalMappingViewProps> = ({
           {/* Title matching screenshot: 项目列表 (or 标本类型列表) */}
           <div className="flex items-center gap-2">
             <span className="font-bold text-sky-700 text-sm">
-              {activeMappingType === 'apply_item' ? '项目列表' : '标本类型列表'}
+              {REGIONAL_MAPPING_CATEGORIES.find((c) => c.type === activeMappingType)?.listTitle}
             </span>
             <span className="text-slate-400 font-mono">
               (共{' '}
@@ -564,12 +522,16 @@ export const RegionalMappingView: React.FC<RegionalMappingViewProps> = ({
               <span className="text-slate-500">状态：</span>
               <select
                 value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value as any)}
+                onChange={(e) =>
+                  setStatusFilter(e.target.value as RegionalMappingStatusFilter)
+                }
                 className="bg-white border border-slate-300 rounded px-2 py-0.5 text-slate-700 text-xs focus:outline-hidden"
               >
-                <option value="all">全部</option>
-                <option value="matched">已对照</option>
-                <option value="unmatched">未对照</option>
+                {statusOptions.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}（{option.count}）
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -678,7 +640,12 @@ export const RegionalMappingView: React.FC<RegionalMappingViewProps> = ({
                         {isMatched ? (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] bg-emerald-50 text-emerald-700 font-medium border border-emerald-200">
                             <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                            已对照
+                            {REGIONAL_MAPPING_STATUS_LABELS[row.status]}
+                          </span>
+                        ) : row.status === 'review_required' ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] bg-sky-50 text-sky-700 font-medium border border-sky-200">
+                            <AlertTriangle className="w-3 h-3 text-sky-600" />
+                            {REGIONAL_MAPPING_STATUS_LABELS[row.status]}
                           </span>
                         ) : (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] bg-amber-50 text-amber-700 font-medium border border-amber-200">
@@ -1077,10 +1044,11 @@ export const RegionalMappingView: React.FC<RegionalMappingViewProps> = ({
                     }
                     className="w-full bg-slate-50 border border-slate-300 rounded px-2.5 py-1.5 text-slate-800"
                   >
-                    <option value="全国互认">全国互认</option>
-                    <option value="省内互认">省内互认</option>
-                    <option value="区域互认">区域互认</option>
-                    <option value="院内独立">院内独立</option>
+                    {mutualRecogOptions.map((option) => (
+                      <option key={option.name} value={option.name}>
+                        {option.name}（{option.count}）
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div>
