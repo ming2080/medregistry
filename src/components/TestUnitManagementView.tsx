@@ -22,13 +22,32 @@ import {
   Network
 } from './MenuIcon';
 import { UserProfile } from '../types/navigation';
-import {
-  TestUnitItem,
-  UnitApplyOrder,
-  UnitLinkedItem,
+import { INITIAL_TEST_UNITS } from '../data/testUnitManagementData';
+import type {
   AuthorizedTech,
-  INITIAL_TEST_UNITS,
-} from '../data/testUnitManagementData';
+  TestUnitGroup,
+  TestUnitItem,
+  TestUnitStatus,
+  UnitApplyOrder,
+} from '../types/testUnit';
+import {
+  TEST_UNIT_DEFAULT_GROUP,
+  TEST_UNIT_DEFAULT_SHIFT,
+  TEST_UNIT_DEFAULT_STATUS,
+  TEST_UNIT_GROUPS,
+  TEST_UNIT_HOSPITALS,
+  TEST_UNIT_PAGE_SIZE,
+  TEST_UNIT_STATUSES,
+  TEST_UNIT_TECH_TITLES,
+} from '../data/testUnitConfig';
+import {
+  filterTestUnits,
+  summarizeTestUnits,
+  testUnitGroupOptions,
+  testUnitOperatorOptions,
+} from '../utils/testUnitSummary';
+import { getTotalPages, paginateRows } from '../utils/pagination';
+import { TestUnitSummaryStrip } from './TestUnitSummaryStrip';
 
 interface TestUnitManagementViewProps {
   user: UserProfile;
@@ -42,6 +61,7 @@ export const TestUnitManagementView: React.FC<TestUnitManagementViewProps> = ({
   // Top Filter States (Matching screenshot: 单位名称, 业务小组, 单元名称, [显示停用])
   const [selectedHospitalUnit, setSelectedHospitalUnit] = useState<string>('中心医院');
   const [filterGroup, setFilterGroup] = useState<string>('all');
+  const [filterOperator, setFilterOperator] = useState<string>('all');
   const [filterKeyword, setFilterKeyword] = useState<string>('');
   const [showDisabledOnly, setShowDisabledOnly] = useState<boolean>(false);
 
@@ -50,7 +70,7 @@ export const TestUnitManagementView: React.FC<TestUnitManagementViewProps> = ({
 
   // Pagination states (Requirement: 一页帮我显示10条数据)
   const [currentPage, setCurrentPage] = useState<number>(1);
-  const [pageSize, setPageSize] = useState<number>(10);
+  const [pageSize, setPageSize] = useState<number>(TEST_UNIT_PAGE_SIZE);
 
   // Pop-up Configuration Modal Dialog State (Requirement: 点击左侧列表弹窗展示右侧配置详情)
   const [detailModalUnit, setDetailModalUnit] = useState<TestUnitItem | null>(null);
@@ -69,53 +89,46 @@ export const TestUnitManagementView: React.FC<TestUnitManagementViewProps> = ({
     name: '',
     title: '检验师',
     phone: '',
-    shift: '白班 (08:00-16:00)',
+    shift: TEST_UNIT_DEFAULT_SHIFT,
   });
 
   // Blank Form State for New Test Unit (Data cleared on Add)
   const [formData, setFormData] = useState({
     code: '',
     name: '',
-    group: '临检' as '临检' | '生化' | '免疫' | '凝血' | '微生物',
+    group: TEST_UNIT_DEFAULT_GROUP as TestUnitGroup,
     instrumentName: '',
-    status: '在用' as '在用' | '停用',
+    status: TEST_UNIT_DEFAULT_STATUS as TestUnitStatus,
     notes: '',
   });
 
-  // Filtered dataset
-  const filteredUnits = useMemo(() => {
-    return testUnits.filter((item) => {
-      // 1. Group Filter
-      if (filterGroup !== 'all' && item.group !== filterGroup) {
-        return false;
-      }
-      // 2. Keyword Search (Code, Name, Instrument)
-      if (filterKeyword.trim()) {
-        const kw = filterKeyword.trim().toLowerCase();
-        const matchCode = item.code.toLowerCase().includes(kw);
-        const matchName = item.name.toLowerCase().includes(kw);
-        const matchInst = item.instrumentName.toLowerCase().includes(kw);
-        if (!matchCode && !matchName && !matchInst) {
-          return false;
-        }
-      }
-      // 3. Show Disabled
-      if (showDisabledOnly && item.status !== '停用') {
-        return false;
-      }
+  // 筛选选项由当前数据去重生成并带条数，增删/改组后随之更新
+  const groupOptions = useMemo(() => testUnitGroupOptions(testUnits), [testUnits]);
+  const operatorOptions = useMemo(() => testUnitOperatorOptions(testUnits), [testUnits]);
+  const disabledCount = useMemo(
+    () => testUnits.filter((u) => u.status === '停用').length,
+    [testUnits],
+  );
 
-      return true;
-    });
-  }, [testUnits, filterGroup, filterKeyword, showDisabledOnly]);
+  const filteredUnits = useMemo(
+    () =>
+      filterTestUnits(testUnits, {
+        group: filterGroup,
+        operator: filterOperator,
+        keyword: filterKeyword,
+        disabledOnly: showDisabledOnly,
+      }),
+    [testUnits, filterGroup, filterOperator, filterKeyword, showDisabledOnly],
+  );
+  const summary = useMemo(() => summarizeTestUnits(filteredUnits), [filteredUnits]);
 
-  // Pagination calculation
   const totalItems = filteredUnits.length;
-  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
-
-  const paginatedUnits = useMemo(() => {
-    const startIndex = (currentPage - 1) * pageSize;
-    return filteredUnits.slice(startIndex, startIndex + pageSize);
-  }, [filteredUnits, currentPage, pageSize]);
+  const totalPages = getTotalPages(totalItems, pageSize);
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedUnits = useMemo(
+    () => paginateRows(filteredUnits, safePage, pageSize),
+    [filteredUnits, safePage, pageSize],
+  );
 
   // Query handler
   const handleQuery = () => {
@@ -126,6 +139,7 @@ export const TestUnitManagementView: React.FC<TestUnitManagementViewProps> = ({
   // Reset Filters
   const handleResetFilters = () => {
     setFilterGroup('all');
+    setFilterOperator('all');
     setFilterKeyword('');
     setShowDisabledOnly(false);
     setCurrentPage(1);
@@ -152,9 +166,9 @@ export const TestUnitManagementView: React.FC<TestUnitManagementViewProps> = ({
     setFormData({
       code: nextCode,
       name: '',
-      group: '生化',
+      group: TEST_UNIT_DEFAULT_GROUP,
       instrumentName: '',
-      status: '在用',
+      status: TEST_UNIT_DEFAULT_STATUS,
       notes: '',
     });
     setShowAddModal(true);
@@ -229,7 +243,7 @@ export const TestUnitManagementView: React.FC<TestUnitManagementViewProps> = ({
             name: operatorName,
             title: user.role || '主管检验师',
             phone: '13800138001',
-            shift: '白班 (08:00-16:00)',
+            shift: TEST_UNIT_DEFAULT_SHIFT,
             isAuthorized: true,
           },
         ],
@@ -342,9 +356,9 @@ export const TestUnitManagementView: React.FC<TestUnitManagementViewProps> = ({
               onChange={(e) => setSelectedHospitalUnit(e.target.value)}
               className="bg-white border border-slate-300 rounded px-2 py-1 text-xs focus:ring-1 focus:ring-sky-500 outline-none min-w-[130px]"
             >
-              <option value="中心医院">中心医院</option>
-              <option value="第一分院">第一分院</option>
-              <option value="妇幼保健院">妇幼保健院</option>
+              {TEST_UNIT_HOSPITALS.map((name) => (
+                <option key={name} value={name}>{name}</option>
+              ))}
             </select>
           </div>
 
@@ -353,15 +367,28 @@ export const TestUnitManagementView: React.FC<TestUnitManagementViewProps> = ({
             <span className="text-slate-600 font-medium whitespace-nowrap">业务小组:</span>
             <select
               value={filterGroup}
-              onChange={(e) => setFilterGroup(e.target.value)}
+              onChange={(e) => { setFilterGroup(e.target.value); setCurrentPage(1); }}
               className="bg-white border border-slate-300 rounded px-2 py-1 text-xs focus:ring-1 focus:ring-sky-500 outline-none min-w-[110px]"
             >
-              <option value="all">全部小组</option>
-              <option value="临检">临检</option>
-              <option value="生化">生化</option>
-              <option value="免疫">免疫</option>
-              <option value="凝血">凝血</option>
-              <option value="微生物">微生物</option>
+              <option value="all">全部小组（{testUnits.length}）</option>
+              {groupOptions.map((o) => (
+                <option key={o.name} value={o.name}>{o.name}（{o.count}）</option>
+              ))}
+            </select>
+          </div>
+
+          {/* 操作人 */}
+          <div className="flex items-center gap-1.5">
+            <span className="text-slate-600 font-medium whitespace-nowrap">操作人:</span>
+            <select
+              value={filterOperator}
+              onChange={(e) => { setFilterOperator(e.target.value); setCurrentPage(1); }}
+              className="bg-white border border-slate-300 rounded px-2 py-1 text-xs focus:ring-1 focus:ring-sky-500 outline-none min-w-[110px]"
+            >
+              <option value="all">全部操作人（{testUnits.length}）</option>
+              {operatorOptions.map((o) => (
+                <option key={o.name} value={o.name}>{o.name}（{o.count}）</option>
+              ))}
             </select>
           </div>
 
@@ -374,7 +401,7 @@ export const TestUnitManagementView: React.FC<TestUnitManagementViewProps> = ({
                 value={filterKeyword}
                 onChange={(e) => setFilterKeyword(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && handleQuery()}
-                placeholder="请输入单元编号 / 名称 / 仪器..."
+                placeholder="编号 / 名称 / 仪器 / 申请项目 / 技师..."
                 className="bg-white border border-slate-300 rounded px-2 py-1 text-xs w-52 focus:ring-1 focus:ring-sky-500 outline-none pr-6"
               />
               {filterKeyword && (
@@ -399,7 +426,7 @@ export const TestUnitManagementView: React.FC<TestUnitManagementViewProps> = ({
               }}
               className="rounded border-slate-300 text-sky-600 focus:ring-sky-500 h-3.5 w-3.5"
             />
-            <span>显示停用</span>
+            <span>仅显示停用（{disabledCount}）</span>
           </label>
 
           {/* 查询 & 新增 buttons */}
@@ -442,6 +469,8 @@ export const TestUnitManagementView: React.FC<TestUnitManagementViewProps> = ({
               提示：点击列表中任意检验单元或【配置/详情】，将弹窗打开包含申请项目与操作技师的联机配置。
             </span>
           </div>
+
+          <TestUnitSummaryStrip summary={summary} />
 
           {/* Table Area */}
           <div className="flex-1 overflow-auto">
@@ -547,11 +576,11 @@ export const TestUnitManagementView: React.FC<TestUnitManagementViewProps> = ({
 
             <div className="flex items-center gap-2">
               <span className="text-slate-500 text-[11px]">
-                第 {currentPage} / {totalPages} 页
+                第 {safePage} / {totalPages} 页
               </span>
               <div className="flex items-center gap-1">
                 <button
-                  disabled={currentPage === 1}
+                  disabled={safePage === 1}
                   onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
                   className="px-2.5 py-1 bg-white border border-slate-300 rounded text-slate-700 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-100 flex items-center gap-1"
                 >
@@ -564,7 +593,7 @@ export const TestUnitManagementView: React.FC<TestUnitManagementViewProps> = ({
                     key={p}
                     onClick={() => setCurrentPage(p)}
                     className={`w-7 h-7 rounded font-medium border text-xs ${
-                      currentPage === p
+                      safePage === p
                         ? 'bg-sky-600 text-white border-sky-600'
                         : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
                     }`}
@@ -574,7 +603,7 @@ export const TestUnitManagementView: React.FC<TestUnitManagementViewProps> = ({
                 ))}
 
                 <button
-                  disabled={currentPage === totalPages}
+                  disabled={safePage === totalPages}
                   onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
                   className="px-2.5 py-1 bg-white border border-slate-300 rounded text-slate-700 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-100 flex items-center gap-1"
                 >
@@ -954,11 +983,9 @@ export const TestUnitManagementView: React.FC<TestUnitManagementViewProps> = ({
                   }
                   className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs focus:ring-1 focus:ring-sky-500 outline-none"
                 >
-                  <option value="临检">临检</option>
-                  <option value="生化">生化</option>
-                  <option value="免疫">免疫</option>
-                  <option value="凝血">凝血</option>
-                  <option value="微生物">微生物</option>
+                  {TEST_UNIT_GROUPS.map((g) => (
+                    <option key={g} value={g}>{g}</option>
+                  ))}
                 </select>
               </div>
 
@@ -990,8 +1017,9 @@ export const TestUnitManagementView: React.FC<TestUnitManagementViewProps> = ({
                   }
                   className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs focus:ring-1 focus:ring-sky-500 outline-none"
                 >
-                  <option value="在用">在用</option>
-                  <option value="停用">停用</option>
+                  {TEST_UNIT_STATUSES.map((st) => (
+                    <option key={st} value={st}>{st}</option>
+                  ))}
                 </select>
               </div>
 
@@ -1096,10 +1124,9 @@ export const TestUnitManagementView: React.FC<TestUnitManagementViewProps> = ({
                   }
                   className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs focus:ring-1 focus:ring-sky-500 outline-none"
                 >
-                  <option value="检验师">检验师</option>
-                  <option value="主管检验师">主管检验师</option>
-                  <option value="副主任检验师">副主任检验师</option>
-                  <option value="主任检验师">主任检验师</option>
+                  {TEST_UNIT_TECH_TITLES.map((t) => (
+                    <option key={t} value={t}>{t}</option>
+                  ))}
                 </select>
               </div>
 

@@ -1,42 +1,14 @@
-export interface AuthorizedTech {
-  id: string;
-  staffId: string;
-  name: string;
-  title: string;
-  phone: string;
-  shift: string;
-  isAuthorized: boolean;
-}
+// 检验单元初始数据；类型已抽离到 src/types/testUnit.ts，此处转发保持旧导入兼容。
+import type { TestUnitItem } from '../types/testUnit';
 
-export interface UnitLinkedItem {
-  itemCode: string;
-  itemName: string;
-  englishName: string;
-  decimalPlaces: number;
-  unit: string;
-  testMethod: string;
-}
-
-export interface UnitApplyOrder {
-  id: string;
-  applyCode: string;
-  applyName: string;
-  items: UnitLinkedItem[];
-}
-
-export interface TestUnitItem {
-  id: string;
-  code: string;
-  name: string;
-  group: '临检' | '生化' | '免疫' | '凝血' | '微生物';
-  status: '在用' | '停用';
-  instrumentName: string;
-  updateTime: string;
-  operator: string;
-  notes?: string;
-  applyOrders: UnitApplyOrder[];
-  authorizedTechs: AuthorizedTech[];
-}
+export type {
+  AuthorizedTech,
+  TestUnitGroup,
+  TestUnitItem,
+  TestUnitStatus,
+  UnitApplyOrder,
+  UnitLinkedItem,
+} from '../types/testUnit';
 
 export const INITIAL_TEST_UNITS: TestUnitItem[] = [
   {
