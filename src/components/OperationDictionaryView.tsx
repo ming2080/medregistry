@@ -5,26 +5,36 @@ import {
   RefreshCw,
   X,
   Check,
-  Building2,
   Table2,
-  Trash2,
-  Edit2,
-  Sliders,
-  FileText,
-  CheckCircle2,
   AlertTriangle,
   ChevronLeft,
   ChevronRight,
-  Activity,
-  Layers,
   ListFilter
 } from './MenuIcon';
 import { UserProfile } from '../types/navigation';
-import {
+import type {
   OperationDictCategory,
   OperationDictItem,
-  INITIAL_OPERATION_DICTIONARIES,
-} from '../data/operationDictionaryData';
+  OperationDictStatus,
+} from '../types/operationDictionary';
+import { INITIAL_OPERATION_DICTIONARIES } from '../data/operationDictionaryData';
+import {
+  OPERATION_DICT_CATEGORIES,
+  OPERATION_DICT_DEFAULT_CATEGORY,
+  OPERATION_DICT_DEFAULT_HOSPITAL,
+  OPERATION_DICT_DEFAULT_STATUS,
+  OPERATION_DICT_HOSPITALS,
+  OPERATION_DICT_PAGE_SIZE,
+  OPERATION_DICT_STATUSES,
+} from '../data/operationDictionaryConfig';
+import {
+  filterOperationDictItems,
+  hasDuplicateOperationDictCode,
+  nextOperationDictCode,
+  operationDictCategoryCounts,
+  operationDictOperatorOptions,
+  summarizeOperationDictItems,
+} from '../utils/operationDictionarySummary';
 
 interface OperationDictionaryViewProps {
   user: UserProfile;
@@ -36,11 +46,14 @@ export const OperationDictionaryView: React.FC<OperationDictionaryViewProps> = (
   triggerAction,
 }) => {
   // Left side active dictionary category (Requirement: "点击左侧的，右侧内容会跟着变化")
-  const [activeCategory, setActiveCategory] = useState<OperationDictCategory>('采集方式');
+  const [activeCategory, setActiveCategory] =
+    useState<OperationDictCategory>(OPERATION_DICT_DEFAULT_CATEGORY);
 
   // Top Filter Bar States (Matching screenshot: 单位名称, 值名称, [显示停用])
-  const [selectedHospitalUnit, setSelectedHospitalUnit] = useState<string>('中心医院');
+  const [selectedHospitalUnit, setSelectedHospitalUnit] =
+    useState<string>(OPERATION_DICT_DEFAULT_HOSPITAL);
   const [filterKeyword, setFilterKeyword] = useState<string>('');
+  const [selectedOperator, setSelectedOperator] = useState<string>('all');
   const [showDisabledOnly, setShowDisabledOnly] = useState<boolean>(false);
 
   // Master Operation Dictionaries dataset
@@ -48,7 +61,7 @@ export const OperationDictionaryView: React.FC<OperationDictionaryViewProps> = (
 
   // Pagination states (Requirement: 一页帮我显示10条数据)
   const [currentPage, setCurrentPage] = useState<number>(1);
-  const [pageSize, setPageSize] = useState<number>(10);
+  const pageSize = OPERATION_DICT_PAGE_SIZE;
 
   // Modal Dialog States
   const [showAddModal, setShowAddModal] = useState<boolean>(false);
@@ -57,59 +70,56 @@ export const OperationDictionaryView: React.FC<OperationDictionaryViewProps> = (
 
   // Form State (Blank fields for Add Modal)
   const [formData, setFormData] = useState({
-    category: '采集方式' as OperationDictCategory,
+    category: OPERATION_DICT_DEFAULT_CATEGORY,
     code: '',
     name: '',
     explanation: '',
-    status: '启用' as '启用' | '停用',
+    status: OPERATION_DICT_DEFAULT_STATUS,
   });
 
-  // Dictionary Categories List (Matching screenshot left menu)
-  const categoriesList: OperationDictCategory[] = [
-    '采集方式',
-    '采集部位',
-    '标本外观',
-    '不合格理由',
-    '试验方法',
-    '复检原因',
-    '检验备注',
-    '通知忽略',
-  ];
+  // 左侧菜单角标：各字典类型总数与停用数一次遍历推导
+  const categoryCounts = useMemo(
+    () => operationDictCategoryCounts(dictItems),
+    [dictItems],
+  );
 
-  // Filtered dataset for currently active category
-  const filteredItems = useMemo(() => {
-    return dictItems.filter((item) => {
-      // 1. Category Filter
-      if (item.category !== activeCategory) {
-        return false;
-      }
-      // 2. Search Keyword (Code, Name, Explanation)
-      if (filterKeyword.trim()) {
-        const kw = filterKeyword.trim().toLowerCase();
-        const matchCode = item.code.toLowerCase().includes(kw);
-        const matchName = item.name.toLowerCase().includes(kw);
-        const matchExp = item.explanation.toLowerCase().includes(kw);
-        if (!matchCode && !matchName && !matchExp) {
-          return false;
-        }
-      }
-      // 3. Show Disabled
-      if (showDisabledOnly && item.status !== '停用') {
-        return false;
-      }
+  // 操作人筛选选项：由当前字典类型数据去重生成并带条数；
+  // 已选操作人因增删改不在选项中时回落到全部，避免选了筛不出结果
+  const operatorOptions = useMemo(
+    () => operationDictOperatorOptions(dictItems, activeCategory),
+    [dictItems, activeCategory],
+  );
+  const effectiveOperator = operatorOptions.some((o) => o.name === selectedOperator)
+    ? selectedOperator
+    : 'all';
 
-      return true;
-    });
-  }, [dictItems, activeCategory, filterKeyword, showDisabledOnly]);
+  // Filtered dataset for currently active category（搜索扩到类型、状态与操作人）
+  const filteredItems = useMemo(
+    () =>
+      filterOperationDictItems(dictItems, {
+        category: activeCategory,
+        operator: effectiveOperator,
+        keyword: filterKeyword,
+        disabledOnly: showDisabledOnly,
+      }),
+    [dictItems, activeCategory, effectiveOperator, filterKeyword, showDisabledOnly],
+  );
 
-  // Pagination calculation
+  // 汇总条：由筛选后列表推导，与列表同源联动
+  const summary = useMemo(
+    () => summarizeOperationDictItems(filteredItems),
+    [filteredItems],
+  );
+
+  // Pagination calculation（筛选后条数变少时钳制页码，避免停在空白页）
   const totalItems = filteredItems.length;
   const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  const clampedPage = Math.min(currentPage, totalPages);
 
   const paginatedItems = useMemo(() => {
-    const startIndex = (currentPage - 1) * pageSize;
+    const startIndex = (clampedPage - 1) * pageSize;
     return filteredItems.slice(startIndex, startIndex + pageSize);
-  }, [filteredItems, currentPage, pageSize]);
+  }, [filteredItems, clampedPage, pageSize]);
 
   // Query handler
   const handleQuery = () => {
@@ -120,6 +130,7 @@ export const OperationDictionaryView: React.FC<OperationDictionaryViewProps> = (
   // Reset Filters
   const handleResetFilters = () => {
     setFilterKeyword('');
+    setSelectedOperator('all');
     setShowDisabledOnly(false);
     setCurrentPage(1);
     triggerAction('已重置查询条件');
@@ -129,20 +140,12 @@ export const OperationDictionaryView: React.FC<OperationDictionaryViewProps> = (
   const handleOpenAddModal = () => {
     setEditingItem(null);
 
-    // Auto generate next code
-    const existingCodes = dictItems
-      .filter((i) => i.category === activeCategory)
-      .map((i) => parseInt(i.code, 10))
-      .filter((n) => !isNaN(n));
-    const nextCodeNum = existingCodes.length > 0 ? Math.max(...existingCodes) + 1 : 1;
-    const autoCode = String(nextCodeNum).padStart(3, '0');
-
     setFormData({
       category: activeCategory,
-      code: autoCode,
+      code: nextOperationDictCode(dictItems, activeCategory),
       name: '',
       explanation: '',
-      status: '启用',
+      status: OPERATION_DICT_DEFAULT_STATUS,
     });
     setShowAddModal(true);
   };
@@ -169,6 +172,19 @@ export const OperationDictionaryView: React.FC<OperationDictionaryViewProps> = (
     }
     if (!formData.name.trim()) {
       triggerAction('请输入名称');
+      return;
+    }
+    if (
+      hasDuplicateOperationDictCode(
+        dictItems,
+        formData.category,
+        formData.code,
+        editingItem?.id,
+      )
+    ) {
+      triggerAction(
+        `【${formData.category}】下编码 ${formData.code.trim()} 已存在，请换一个编码`,
+      );
       return;
     }
 
@@ -253,14 +269,15 @@ export const OperationDictionaryView: React.FC<OperationDictionaryViewProps> = (
         </div>
 
         <div className="flex-1 overflow-y-auto space-y-1 pr-1">
-          {categoriesList.map((cat) => {
+          {OPERATION_DICT_CATEGORIES.map((cat) => {
             const isSelected = activeCategory === cat;
-            const count = dictItems.filter((i) => i.category === cat).length;
+            const count = categoryCounts.get(cat) ?? { total: 0, disabled: 0 };
             return (
               <button
                 key={cat}
                 onClick={() => {
                   setActiveCategory(cat);
+                  setSelectedOperator('all');
                   setCurrentPage(1);
                   triggerAction(`已切换至【${cat}】字典`);
                 }}
@@ -271,14 +288,27 @@ export const OperationDictionaryView: React.FC<OperationDictionaryViewProps> = (
                 }`}
               >
                 <span>{cat}</span>
-                <span
-                  className={`px-1.5 py-0.2 rounded-full text-[10px] ${
-                    isSelected
-                      ? 'bg-white/20 text-white'
-                      : 'bg-slate-100 text-slate-500 group-hover:bg-slate-200'
-                  }`}
-                >
-                  {count}
+                <span className="flex items-center gap-1">
+                  {count.disabled > 0 && (
+                    <span
+                      className={`px-1.5 py-0.2 rounded-full text-[10px] ${
+                        isSelected
+                          ? 'bg-rose-400/40 text-white'
+                          : 'bg-rose-50 text-rose-600'
+                      }`}
+                    >
+                      停用 {count.disabled}
+                    </span>
+                  )}
+                  <span
+                    className={`px-1.5 py-0.2 rounded-full text-[10px] ${
+                      isSelected
+                        ? 'bg-white/20 text-white'
+                        : 'bg-slate-100 text-slate-500 group-hover:bg-slate-200'
+                    }`}
+                  >
+                    {count.total}
+                  </span>
                 </span>
               </button>
             );
@@ -303,9 +333,11 @@ export const OperationDictionaryView: React.FC<OperationDictionaryViewProps> = (
                 onChange={(e) => setSelectedHospitalUnit(e.target.value)}
                 className="bg-white border border-slate-300 rounded px-2 py-1 text-xs focus:ring-1 focus:ring-sky-500 outline-none min-w-[130px]"
               >
-                <option value="中心医院">中心医院</option>
-                <option value="第一分院">第一分院</option>
-                <option value="妇幼保健院">妇幼保健院</option>
+                {OPERATION_DICT_HOSPITALS.map((hospital) => (
+                  <option key={hospital} value={hospital}>
+                    {hospital}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -316,20 +348,46 @@ export const OperationDictionaryView: React.FC<OperationDictionaryViewProps> = (
                 <input
                   type="text"
                   value={filterKeyword}
-                  onChange={(e) => setFilterKeyword(e.target.value)}
+                  onChange={(e) => {
+                    setFilterKeyword(e.target.value);
+                    setCurrentPage(1);
+                  }}
                   onKeyDown={(e) => e.key === 'Enter' && handleQuery()}
-                  placeholder="请输入编码 / 名称 / 说明..."
+                  placeholder="请输入编码 / 名称 / 说明 / 操作人..."
                   className="bg-white border border-slate-300 rounded px-2 py-1 text-xs w-52 focus:ring-1 focus:ring-sky-500 outline-none pr-6"
                 />
                 {filterKeyword && (
                   <button
-                    onClick={() => setFilterKeyword('')}
+                    onClick={() => {
+                      setFilterKeyword('');
+                      setCurrentPage(1);
+                    }}
                     className="absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
                 )}
               </div>
+            </div>
+
+            {/* 操作人：选项由当前字典类型数据去重生成并带条数 */}
+            <div className="flex items-center gap-1.5">
+              <span className="text-slate-600 font-medium whitespace-nowrap">操作人:</span>
+              <select
+                value={effectiveOperator}
+                onChange={(e) => {
+                  setSelectedOperator(e.target.value);
+                  setCurrentPage(1);
+                }}
+                className="bg-white border border-slate-300 rounded px-2 py-1 text-xs focus:ring-1 focus:ring-sky-500 outline-none min-w-[110px]"
+              >
+                <option value="all">全部操作人</option>
+                {operatorOptions.map((option) => (
+                  <option key={option.name} value={option.name}>
+                    {option.name}（{option.count}）
+                  </option>
+                ))}
+              </select>
             </div>
 
             {/* 显示停用 */}
@@ -389,6 +447,22 @@ export const OperationDictionaryView: React.FC<OperationDictionaryViewProps> = (
               <span className="text-[11px] text-slate-500">
                 当前列表展示【{activeCategory}】对应的标准化维护条目
               </span>
+            </div>
+
+            {/* 汇总条：数字全部由筛选后列表推导，与列表同源联动 */}
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-1 border-b border-slate-200 bg-sky-50/60 px-4 py-2 shrink-0">
+              {[
+                { label: '筛选后条目', value: summary.total, tone: 'text-sky-700' },
+                { label: '启用', value: summary.active, tone: 'text-emerald-700' },
+                { label: '停用', value: summary.disabled, tone: 'text-rose-600' },
+                { label: '操作人（去重）', value: summary.operators, tone: 'text-slate-700' },
+                { label: '未填说明', value: summary.withoutExplanation, tone: 'text-amber-700' },
+              ].map((cell) => (
+                <span key={cell.label} className="text-[11px] text-slate-500">
+                  {cell.label}
+                  <span className={`ml-1.5 font-semibold ${cell.tone}`}>{cell.value}</span>
+                </span>
+              ))}
             </div>
 
             {/* Table Area */}
@@ -487,12 +561,12 @@ export const OperationDictionaryView: React.FC<OperationDictionaryViewProps> = (
 
               <div className="flex items-center gap-2">
                 <span className="text-slate-500 text-[11px]">
-                  第 {currentPage} / {totalPages} 页
+                  第 {clampedPage} / {totalPages} 页
                 </span>
                 <div className="flex items-center gap-1">
                   <button
-                    disabled={currentPage === 1}
-                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                    disabled={clampedPage === 1}
+                    onClick={() => setCurrentPage(Math.max(1, clampedPage - 1))}
                     className="px-2.5 py-1 bg-white border border-slate-300 rounded text-slate-700 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-100 flex items-center gap-1"
                   >
                     <ChevronLeft className="w-3.5 h-3.5" />
@@ -504,7 +578,7 @@ export const OperationDictionaryView: React.FC<OperationDictionaryViewProps> = (
                       key={p}
                       onClick={() => setCurrentPage(p)}
                       className={`w-7 h-7 rounded font-medium border text-xs ${
-                        currentPage === p
+                        clampedPage === p
                           ? 'bg-sky-600 text-white border-sky-600'
                           : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
                       }`}
@@ -514,8 +588,8 @@ export const OperationDictionaryView: React.FC<OperationDictionaryViewProps> = (
                   ))}
 
                   <button
-                    disabled={currentPage === totalPages}
-                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                    disabled={clampedPage === totalPages}
+                    onClick={() => setCurrentPage(Math.min(totalPages, clampedPage + 1))}
                     className="px-2.5 py-1 bg-white border border-slate-300 rounded text-slate-700 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-100 flex items-center gap-1"
                   >
                     下一页
@@ -557,12 +631,12 @@ export const OperationDictionaryView: React.FC<OperationDictionaryViewProps> = (
                   onChange={(e) =>
                     setFormData((prev) => ({
                       ...prev,
-                      category: e.target.value as any,
+                      category: e.target.value as OperationDictCategory,
                     }))
                   }
                   className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs focus:ring-1 focus:ring-sky-500 outline-none bg-slate-50"
                 >
-                  {categoriesList.map((cat) => (
+                  {OPERATION_DICT_CATEGORIES.map((cat) => (
                     <option key={cat} value={cat}>
                       {cat}
                     </option>
@@ -631,13 +705,16 @@ export const OperationDictionaryView: React.FC<OperationDictionaryViewProps> = (
                   onChange={(e) =>
                     setFormData((prev) => ({
                       ...prev,
-                      status: e.target.value as any,
+                      status: e.target.value as OperationDictStatus,
                     }))
                   }
                   className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs focus:ring-1 focus:ring-sky-500 outline-none"
                 >
-                  <option value="启用">启用</option>
-                  <option value="停用">停用</option>
+                  {OPERATION_DICT_STATUSES.map((status) => (
+                    <option key={status} value={status}>
+                      {status}
+                    </option>
+                  ))}
                 </select>
               </div>
 

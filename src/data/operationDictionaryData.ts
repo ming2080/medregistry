@@ -1,23 +1,11 @@
-export type OperationDictCategory =
-  | '采集方式'
-  | '采集部位'
-  | '标本外观'
-  | '不合格理由'
-  | '试验方法'
-  | '复检原因'
-  | '检验备注'
-  | '通知忽略';
+import type { OperationDictItem } from '../types/operationDictionary';
 
-export interface OperationDictItem {
-  id: string;
-  category: OperationDictCategory;
-  code: string;
-  name: string;
-  explanation: string;
-  status: '启用' | '停用';
-  updateTime: string;
-  operator: string;
-}
+// 类型已抽离到 types/operationDictionary，这里转发导出保持原有引用可用。
+export type {
+  OperationDictCategory,
+  OperationDictItem,
+  OperationDictStatus,
+} from '../types/operationDictionary';
 
 export const INITIAL_OPERATION_DICTIONARIES: OperationDictItem[] = [
   // 1. 采集方式
