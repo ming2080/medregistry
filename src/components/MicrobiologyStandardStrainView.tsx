@@ -7,6 +7,22 @@ import {
 } from '../data/microbiologyStandardStrainData';
 import { UserProfile } from '../types/navigation';
 import {
+  STANDARD_STRAIN_ALL,
+  STANDARD_STRAIN_PAGE_SIZE,
+  STANDARD_STRAIN_STORE_DEFAULTS,
+  STRAIN_CATEGORIES,
+  STRAIN_STATUS_BADGE_CLASS,
+  STRAIN_STATUS_DOT_CLASS,
+} from '../data/standardStrainConfig';
+import {
+  filterStandardStrains,
+  hasStandardStrainFilter,
+  standardStrainCategoryOptions,
+  standardStrainStatusOptions,
+} from '../utils/standardStrainFilterOptions';
+import { summarizeStandardStrains } from '../utils/standardStrainSummary';
+import { StandardStrainSummaryStrip } from './StandardStrainSummaryStrip';
+import {
   Search,
   RefreshCw,
   Folder,
@@ -66,8 +82,10 @@ export const MicrobiologyStandardStrainView: React.FC<MicrobiologyStandardStrain
   // View Mode: 'grid' (孔位图) | 'table' (表格清单)
   const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
 
-  // Search Filter
+  // Search & Filter（质控分类 / 状态下拉由当前盒数据去重生成并带条数）
   const [searchKeyword, setSearchKeyword] = useState<string>('');
+  const [categoryFilter, setCategoryFilter] = useState<string>(STANDARD_STRAIN_ALL);
+  const [statusFilter, setStatusFilter] = useState<string>(STANDARD_STRAIN_ALL);
 
   // Selected strain for the right-side detail MODAL popup ("把右侧显示的改成弹窗展示")
   const [modalStrain, setModalStrain] = useState<StandardStrainItem | null>(null);
@@ -79,16 +97,16 @@ export const MicrobiologyStandardStrainView: React.FC<MicrobiologyStandardStrain
   const [showPassageModal, setShowPassageModal] = useState<boolean>(false);
 
   // Form states for store strain
-  const [targetWell, setTargetWell] = useState<string>('3-1');
-  const [newAtccNo, setNewAtccNo] = useState<string>('ATCC 35218');
-  const [newBarcode, setNewBarcode] = useState<string>('BC099028');
-  const [newChineseName, setNewChineseName] = useState<string>('大肠埃希菌 (β-内酰胺酶抑制剂质控)');
-  const [newLatinName, setNewLatinName] = useState<string>('Escherichia coli (TEM-1)');
-  const [newCategory, setNewCategory] = useState<StandardStrainItem['strainCategory']>('抗生素药敏质控');
-  const [newSourceOrg, setNewSourceOrg] = useState<string>('中国医学科学院病原所 (CMCC)');
-  const [newLotNo, setNewLotNo] = useState<string>('LOT-20261010');
-  const [newExpiry, setNewExpiry] = useState<string>('2028-10-31');
-  const [newMethod, setNewMethod] = useState<string>('脱脂牛奶甘油冷冻管 (-80℃)');
+  const [targetWell, setTargetWell] = useState<string>(STANDARD_STRAIN_STORE_DEFAULTS.targetWell);
+  const [newAtccNo, setNewAtccNo] = useState<string>(STANDARD_STRAIN_STORE_DEFAULTS.atccNo);
+  const [newBarcode, setNewBarcode] = useState<string>(STANDARD_STRAIN_STORE_DEFAULTS.barcode);
+  const [newChineseName, setNewChineseName] = useState<string>(STANDARD_STRAIN_STORE_DEFAULTS.chineseName);
+  const [newLatinName, setNewLatinName] = useState<string>(STANDARD_STRAIN_STORE_DEFAULTS.latinName);
+  const [newCategory, setNewCategory] = useState<StandardStrainItem['strainCategory']>(STANDARD_STRAIN_STORE_DEFAULTS.category);
+  const [newSourceOrg, setNewSourceOrg] = useState<string>(STANDARD_STRAIN_STORE_DEFAULTS.sourceOrg);
+  const [newLotNo, setNewLotNo] = useState<string>(STANDARD_STRAIN_STORE_DEFAULTS.lotNo);
+  const [newExpiry, setNewExpiry] = useState<string>(STANDARD_STRAIN_STORE_DEFAULTS.expiryDate);
+  const [newMethod, setNewMethod] = useState<string>(STANDARD_STRAIN_STORE_DEFAULTS.storageMethod);
 
   // Form states for retrieve strain
   const [retrievePurpose, setRetrievePurpose] = useState<string>('CLSI M100 每周常规抗生素药敏质控');
@@ -115,34 +133,36 @@ export const MicrobiologyStandardStrainView: React.FC<MicrobiologyStandardStrain
     setExpandedRacks((prev) => ({ ...prev, [rackId]: !prev[rackId] }));
   };
 
+  // Table pagination state
+  const [currentPage, setCurrentPage] = useState<number>(1);
+
   // Switch Cryobox
   const handleSelectBox = (box: StandardCryoboxInfo) => {
     setSelectedBoxId(box.id);
     setStrains(box.strains);
+    setSearchKeyword('');
+    setCategoryFilter(STANDARD_STRAIN_ALL);
+    setStatusFilter(STANDARD_STRAIN_ALL);
+    setCurrentPage(1);
     showLocalNotice(`已切换至标准菌株盒: ${box.code} (${box.name})`);
   };
 
-  // Filter strains based on search
-  const filteredStrains = strains.filter((s) => {
-    if (!searchKeyword.trim()) return true;
-    const q = searchKeyword.trim().toLowerCase();
-    return (
-      s.atccNo.toLowerCase().includes(q) ||
-      s.strainBarcode.toLowerCase().includes(q) ||
-      s.chineseName.toLowerCase().includes(q) ||
-      s.latinName.toLowerCase().includes(q) ||
-      s.wellCode.toLowerCase().includes(q) ||
-      s.sourceOrg.toLowerCase().includes(q)
-    );
-  });
+  // Filter strains by keyword + category + status（选项带条数、只展示数据中实际出现的值）
+  const strainFilter = { keyword: searchKeyword, category: categoryFilter, status: statusFilter };
+  const filteredStrains = filterStandardStrains(strains, strainFilter);
+  const categoryOptions = standardStrainCategoryOptions(strains);
+  const statusOptions = standardStrainStatusOptions(strains);
+  const strainSummary = summarizeStandardStrains(filteredStrains);
+  const filteredStrainIds = new Set(filteredStrains.map((s) => s.id));
+  const filterActive = hasStandardStrainFilter(strainFilter);
 
-  // Table pagination state (Strictly 10 items/page)
-  const [currentPage, setCurrentPage] = useState<number>(1);
-  const pageSize = 10;
+  // Table pagination（页码钳制：筛选后结果变少时不落在空白页）
+  const pageSize = STANDARD_STRAIN_PAGE_SIZE;
   const totalPages = Math.ceil(filteredStrains.length / pageSize) || 1;
+  const safePage = Math.min(currentPage, totalPages);
   const currentTableStrains = filteredStrains.slice(
-    (currentPage - 1) * pageSize,
-    currentPage * pageSize
+    (safePage - 1) * pageSize,
+    safePage * pageSize
   );
 
   // Map strains by well code for fast lookup in grid
@@ -176,7 +196,7 @@ export const MicrobiologyStandardStrainView: React.FC<MicrobiologyStandardStrain
       lotNo: newLotNo,
       expiryDate: newExpiry,
       storageMethod: newMethod,
-      passage: 'P1代 (质控工作株)',
+      passage: STANDARD_STRAIN_STORE_DEFAULTS.passage,
       storagePerson: user?.name || '李晓红主管检验师',
       storageTime: '2026-10-30 11:30:00',
       status: '在库备用',
@@ -360,7 +380,7 @@ export const MicrobiologyStandardStrainView: React.FC<MicrobiologyStandardStrain
                                 <span className="font-mono text-xs">{box.code}</span>
                               </div>
                               <span className="text-[10px] text-slate-400 shrink-0 font-sans">
-                                {box.strains.length}株
+                                {isCurrent ? strains.length : box.strains.length}株
                               </span>
                             </button>
                           );
@@ -400,13 +420,40 @@ export const MicrobiologyStandardStrainView: React.FC<MicrobiologyStandardStrain
               <div className="relative min-w-[240px] max-w-sm flex-1">
                 <input
                   type="text"
-                  placeholder="条码号/菌株名称/ATCC号/来源..."
+                  placeholder="条码号/菌株名称/ATCC号/来源/分类/状态/批号/存放人..."
                   value={searchKeyword}
-                  onChange={(e) => setSearchKeyword(e.target.value)}
+                  onChange={(e) => { setSearchKeyword(e.target.value); setCurrentPage(1); }}
                   className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-md focus:outline-hidden focus:ring-1 focus:ring-sky-500 placeholder-slate-400"
                 />
                 <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
               </div>
+
+              <select
+                value={categoryFilter}
+                onChange={(e) => { setCategoryFilter(e.target.value); setCurrentPage(1); }}
+                className="px-2 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-md focus:outline-hidden focus:ring-1 focus:ring-sky-500"
+                title="质控分类筛选"
+              >
+                <option value={STANDARD_STRAIN_ALL}>全部分类 ({strains.length})</option>
+                {categoryOptions.map((opt) => (
+                  <option key={opt.name} value={opt.name}>
+                    {opt.name} ({opt.count})
+                  </option>
+                ))}
+              </select>
+              <select
+                value={statusFilter}
+                onChange={(e) => { setStatusFilter(e.target.value); setCurrentPage(1); }}
+                className="px-2 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-md focus:outline-hidden focus:ring-1 focus:ring-sky-500"
+                title="状态筛选"
+              >
+                <option value={STANDARD_STRAIN_ALL}>全部状态 ({strains.length})</option>
+                {statusOptions.map((opt) => (
+                  <option key={opt.name} value={opt.name}>
+                    {opt.name} ({opt.count})
+                  </option>
+                ))}
+              </select>
 
               {/* Action Buttons: 存入菌株, 取用菌株, 销毁菌株 */}
               <div className="flex items-center gap-2">
@@ -509,6 +556,9 @@ export const MicrobiologyStandardStrainView: React.FC<MicrobiologyStandardStrain
               </span>
             </div>
           </div>
+
+          {/* Summary strip: 改由筛选后列表推导，与分类/状态/关键词筛选联动 */}
+          <StandardStrainSummaryStrip summary={strainSummary} boxTotal={strains.length} />
         </div>
 
         {/* Main Content: Grid Matrix or Table */}
@@ -525,15 +575,7 @@ export const MicrobiologyStandardStrainView: React.FC<MicrobiologyStandardStrain
                     const strain = strainsByWell.get(wellCode);
                     const isOccupied = !!strain;
                     const isMatched =
-                      searchKeyword.trim() &&
-                      strain &&
-                      (strain.atccNo.toLowerCase().includes(searchKeyword.toLowerCase()) ||
-                        strain.strainBarcode
-                          .toLowerCase()
-                          .includes(searchKeyword.toLowerCase()) ||
-                        strain.chineseName
-                          .toLowerCase()
-                          .includes(searchKeyword.toLowerCase()));
+                      filterActive && strain && filteredStrainIds.has(strain.id);
 
                     return (
                       <div
@@ -559,13 +601,7 @@ export const MicrobiologyStandardStrainView: React.FC<MicrobiologyStandardStrain
                           </span>
                           {isOccupied && (
                             <span
-                              className={`w-2 h-2 rounded-full ${
-                                strain.status === '在库备用'
-                                  ? 'bg-emerald-500'
-                                  : strain.status === '质控使用中'
-                                  ? 'bg-amber-500'
-                                  : 'bg-slate-400'
-                              }`}
+                              className={`w-2 h-2 rounded-full ${STRAIN_STATUS_DOT_CLASS[strain.status]}`}
                             />
                           )}
                         </div>
@@ -671,13 +707,7 @@ export const MicrobiologyStandardStrainView: React.FC<MicrobiologyStandardStrain
                           </td>
                           <td className="px-3.5 py-2.5">
                             <span
-                              className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
-                                strain.status === '在库备用'
-                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                  : strain.status === '质控使用中'
-                                  ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                                  : 'bg-rose-50 text-rose-700 border border-rose-200'
-                              }`}
+                              className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${STRAIN_STATUS_BADGE_CLASS[strain.status]}`}
                             >
                               {strain.status}
                             </span>
@@ -706,24 +736,24 @@ export const MicrobiologyStandardStrainView: React.FC<MicrobiologyStandardStrain
                   </span>
                   <span className="text-slate-300">|</span>
                   <span>
-                    每页固定 <strong className="text-slate-900 font-mono">10</strong> 条
+                    每页固定 <strong className="text-slate-900 font-mono">{pageSize}</strong> 条
                   </span>
                 </div>
 
                 <div className="flex items-center gap-2">
                   <button
-                    disabled={currentPage === 1}
-                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                    disabled={safePage === 1}
+                    onClick={() => setCurrentPage(Math.max(1, safePage - 1))}
                     className="p-1 rounded border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700"
                   >
                     <ChevronLeft className="w-4 h-4" />
                   </button>
                   <span>
-                    第 <strong className="text-slate-900 font-mono">{currentPage}</strong> / {totalPages} 页
+                    第 <strong className="text-slate-900 font-mono">{safePage}</strong> / {totalPages} 页
                   </span>
                   <button
-                    disabled={currentPage === totalPages}
-                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                    disabled={safePage === totalPages}
+                    onClick={() => setCurrentPage(Math.min(totalPages, safePage + 1))}
                     className="p-1 rounded border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700"
                   >
                     <ChevronRight className="w-4 h-4" />
@@ -1044,10 +1074,11 @@ export const MicrobiologyStandardStrainView: React.FC<MicrobiologyStandardStrain
                     onChange={(e) => setNewCategory(e.target.value as any)}
                     className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded"
                   >
-                    <option value="抗生素药敏质控">抗生素药敏质控</option>
-                    <option value="质谱鉴定质控">质谱鉴定质控</option>
-                    <option value="培养基验收质控">培养基验收质控</option>
-                    <option value="生物安全参考">生物安全参考</option>
+                    {STRAIN_CATEGORIES.map((category) => (
+                      <option key={category} value={category}>
+                        {category}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div className="col-span-2">
