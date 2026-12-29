@@ -25,12 +25,26 @@ import {
   ListFilter
 } from 'lucide-react';
 import { UserProfile } from '../types/navigation';
-import {
+import type {
   TestUnitTemplateConfig,
   ReportTemplateItem,
-  RestrictionCondition,
-  INITIAL_REPORT_TEMPLATE_CONFIGS
-} from '../data/reportTemplateData';
+} from '../types/reportTemplate';
+import { INITIAL_REPORT_TEMPLATE_CONFIGS } from '../data/reportTemplateData';
+import {
+  REPORT_TEMPLATE_ALL_SUB_GROUPS,
+  REPORT_TEMPLATE_DEFAULT_SUB_GROUP,
+  REPORT_TEMPLATE_HOSPITAL_UNITS,
+  REPORT_TEMPLATE_PAGE_SIZE,
+} from '../data/reportTemplateConfig';
+import {
+  filterReportTemplateConfigs,
+  isReportTemplateConfigured,
+  reportTemplateCreatorOptions,
+  reportTemplateSubGroupOptions,
+  summarizeReportTemplates,
+} from '../utils/reportTemplateSummary';
+import { getTotalPages, paginateRows } from '../utils/pagination';
+import { ReportTemplateSummaryStrip } from './ReportTemplateSummaryStrip';
 
 interface ReportTemplateManagementViewProps {
   user: UserProfile;
@@ -45,14 +59,19 @@ export const ReportTemplateManagementView: React.FC<ReportTemplateManagementView
   const [configs, setConfigs] = useState<TestUnitTemplateConfig[]>(INITIAL_REPORT_TEMPLATE_CONFIGS);
 
   // Filter States
-  const [selectedHospitalUnit, setSelectedHospitalUnit] = useState<string>('中心医院');
-  const [selectedSubGroup, setSelectedSubGroup] = useState<string>('生化组');
+  const [selectedHospitalUnit, setSelectedHospitalUnit] = useState<string>(
+    REPORT_TEMPLATE_HOSPITAL_UNITS[0]
+  );
+  const [selectedSubGroup, setSelectedSubGroup] = useState<string>(
+    REPORT_TEMPLATE_DEFAULT_SUB_GROUP
+  );
+  const [selectedCreator, setSelectedCreator] = useState<string>('');
   const [searchKeyword, setSearchKeyword] = useState<string>('');
   const [onlyUnconfigured, setOnlyUnconfigured] = useState<boolean>(false);
 
   // Pagination State (Strict requirement: 10 items per page)
   const [currentPage, setCurrentPage] = useState<number>(1);
-  const pageSize = 10;
+  const pageSize = REPORT_TEMPLATE_PAGE_SIZE;
 
   // Active Unit for Modal Detail
   const [selectedUnitModal, setSelectedUnitModal] = useState<TestUnitTemplateConfig | null>(null);
@@ -93,39 +112,41 @@ export const ReportTemplateManagementView: React.FC<ReportTemplateManagementView
     deptName: '全院通用',
   });
 
-  // Filtered List
-  const filteredConfigs = useMemo(() => {
-    return configs.filter(item => {
-      // Group Filter
-      if (selectedSubGroup !== '全部' && selectedSubGroup !== '' && item.subGroup !== selectedSubGroup) {
-        return false;
-      }
-      // Keyword Filter
-      if (searchKeyword.trim()) {
-        const kw = searchKeyword.toLowerCase();
-        const matchName = item.unitName.toLowerCase().includes(kw);
-        const matchCode = item.unitCode.toLowerCase().includes(kw);
-        const matchTpl = item.templates.some(
-          t => t.templateName.toLowerCase().includes(kw) || t.templateFile.toLowerCase().includes(kw)
-        );
-        if (!matchName && !matchCode && !matchTpl) {
-          return false;
-        }
-      }
-      // Unconfigured Only Filter
-      if (onlyUnconfigured && item.isConfigured) {
-        return false;
-      }
-      return true;
-    });
-  }, [configs, selectedSubGroup, searchKeyword, onlyUnconfigured]);
+  // 筛选选项由数据去重生成并带条数：业务小组按配置顺序、只展示实际出现的小组
+  const subGroupOptions = useMemo(
+    () => reportTemplateSubGroupOptions(configs),
+    [configs]
+  );
+  const creatorOptions = useMemo(
+    () => reportTemplateCreatorOptions(configs),
+    [configs]
+  );
 
-  // Paginated List
-  const totalPages = Math.ceil(filteredConfigs.length / pageSize) || 1;
-  const paginatedConfigs = useMemo(() => {
-    const start = (currentPage - 1) * pageSize;
-    return filteredConfigs.slice(start, start + pageSize);
-  }, [filteredConfigs, currentPage, pageSize]);
+  // Filtered List（配置状态以是否已关联模板推导，关键字覆盖模板与限定条件）
+  const filteredConfigs = useMemo(
+    () =>
+      filterReportTemplateConfigs(configs, {
+        subGroup: selectedSubGroup,
+        creator: selectedCreator,
+        keyword: searchKeyword,
+        onlyUnconfigured,
+      }),
+    [configs, selectedSubGroup, selectedCreator, searchKeyword, onlyUnconfigured]
+  );
+
+  // 汇总条改由筛选后列表推导，筛选或增删单元后随之联动
+  const summary = useMemo(
+    () => summarizeReportTemplates(filteredConfigs),
+    [filteredConfigs]
+  );
+
+  // Paginated List（页码钳制，避免筛选后停在空白页）
+  const totalPages = getTotalPages(filteredConfigs.length, pageSize);
+  const safeCurrentPage = Math.min(currentPage, totalPages);
+  const paginatedConfigs = useMemo(
+    () => paginateRows(filteredConfigs, safeCurrentPage, pageSize),
+    [filteredConfigs, safeCurrentPage, pageSize]
+  );
 
   // Handlers
   const handleQuery = () => {
@@ -150,6 +171,7 @@ export const ReportTemplateManagementView: React.FC<ReportTemplateManagementView
                 unitName: unitForm.unitName,
                 unitCode: unitForm.unitCode,
                 creator: unitForm.creator,
+                isConfigured: isReportTemplateConfigured(c),
                 updatedAt: '2026-10-30 10:15',
               }
             : c
@@ -208,7 +230,10 @@ export const ReportTemplateManagementView: React.FC<ReportTemplateManagementView
             onClick={() => {
               setEditingUnitConfig(null);
               setUnitForm({
-                subGroup: selectedSubGroup === '全部' ? '生化组' : selectedSubGroup,
+                subGroup:
+                  selectedSubGroup === REPORT_TEMPLATE_ALL_SUB_GROUPS
+                    ? REPORT_TEMPLATE_DEFAULT_SUB_GROUP
+                    : selectedSubGroup,
                 unitName: '',
                 unitCode: `UNIT-${Math.floor(100 + Math.random() * 900)}`,
                 creator: user?.name || '张珊',
@@ -233,9 +258,9 @@ export const ReportTemplateManagementView: React.FC<ReportTemplateManagementView
               onChange={e => setSelectedHospitalUnit(e.target.value)}
               className="border border-slate-300 rounded px-2.5 py-1 bg-white text-slate-800 focus:outline-none focus:ring-1 focus:ring-sky-500"
             >
-              <option value="中心医院">中心医院</option>
-              <option value="第一分院">第一分院</option>
-              <option value="东院区">东院区</option>
+              {REPORT_TEMPLATE_HOSPITAL_UNITS.map(unit => (
+                <option key={unit} value={unit}>{unit}</option>
+              ))}
             </select>
           </div>
 
@@ -243,15 +268,35 @@ export const ReportTemplateManagementView: React.FC<ReportTemplateManagementView
             <label className="text-slate-600 font-medium shrink-0">业务小组</label>
             <select
               value={selectedSubGroup}
-              onChange={e => setSelectedSubGroup(e.target.value)}
+              onChange={e => {
+                setSelectedSubGroup(e.target.value);
+                setCurrentPage(1);
+              }}
               className="border border-slate-300 rounded px-2.5 py-1 bg-white text-slate-800 focus:outline-none focus:ring-1 focus:ring-sky-500"
             >
-              <option value="全部">全部专业组</option>
-              <option value="生化组">生化组</option>
-              <option value="临检组">临检组</option>
-              <option value="免疫组">免疫组</option>
-              <option value="微生物组">微生物组</option>
-              <option value="分子生物组">分子生物组</option>
+              <option value={REPORT_TEMPLATE_ALL_SUB_GROUPS}>
+                全部专业组 ({configs.length})
+              </option>
+              {subGroupOptions.map(({ name, count }) => (
+                <option key={name} value={name}>{name} ({count})</option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex items-center space-x-2">
+            <label className="text-slate-600 font-medium shrink-0">维护人</label>
+            <select
+              value={selectedCreator}
+              onChange={e => {
+                setSelectedCreator(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="border border-slate-300 rounded px-2.5 py-1 bg-white text-slate-800 focus:outline-none focus:ring-1 focus:ring-sky-500"
+            >
+              <option value="">全部维护人 ({configs.length})</option>
+              {creatorOptions.map(({ name, count }) => (
+                <option key={name} value={name}>{name} ({count})</option>
+              ))}
             </select>
           </div>
 
@@ -260,9 +305,12 @@ export const ReportTemplateManagementView: React.FC<ReportTemplateManagementView
             <div className="relative w-56">
               <input
                 type="text"
-                placeholder="搜索检验单元名称/编码..."
+                placeholder="搜索单元/模板/限定条件..."
                 value={searchKeyword}
-                onChange={e => setSearchKeyword(e.target.value)}
+                onChange={e => {
+                  setSearchKeyword(e.target.value);
+                  setCurrentPage(1);
+                }}
                 className="w-full border border-slate-300 rounded pl-3 pr-8 py-1 focus:outline-none focus:ring-1 focus:ring-sky-500"
               />
               <Search className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-2" />
@@ -273,7 +321,10 @@ export const ReportTemplateManagementView: React.FC<ReportTemplateManagementView
             <input
               type="checkbox"
               checked={onlyUnconfigured}
-              onChange={e => setOnlyUnconfigured(e.target.checked)}
+              onChange={e => {
+                setOnlyUnconfigured(e.target.checked);
+                setCurrentPage(1);
+              }}
               className="rounded text-sky-600 focus:ring-sky-500"
             />
             <span>仅显示未配置模板单元</span>
@@ -287,6 +338,8 @@ export const ReportTemplateManagementView: React.FC<ReportTemplateManagementView
           查询
         </button>
       </div>
+
+      <ReportTemplateSummaryStrip summary={summary} totalCount={configs.length} />
 
       {/* Main Table View for 临生免系统 */}
       <div className="bg-white rounded-lg shadow-2xs border border-slate-200 overflow-hidden flex flex-col flex-1">
@@ -317,7 +370,7 @@ export const ReportTemplateManagementView: React.FC<ReportTemplateManagementView
                 </tr>
               ) : (
                 paginatedConfigs.map((item, idx) => {
-                  const seqNum = (currentPage - 1) * pageSize + idx + 1;
+                  const seqNum = (safeCurrentPage - 1) * pageSize + idx + 1;
                   const defaultTpl = item.templates.find(t => t.isDefault) || item.templates[0];
 
                   return (
@@ -358,7 +411,7 @@ export const ReportTemplateManagementView: React.FC<ReportTemplateManagementView
                         </span>
                       </td>
                       <td className="py-2.5 px-3 text-center">
-                        {item.isConfigured ? (
+                        {isReportTemplateConfigured(item) ? (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
                             <CheckCircle2 className="w-3 h-3 text-emerald-600" />
                             已配置
@@ -402,15 +455,15 @@ export const ReportTemplateManagementView: React.FC<ReportTemplateManagementView
           </div>
           <div className="flex items-center gap-1">
             <button
-              disabled={currentPage === 1}
+              disabled={safeCurrentPage === 1}
               onClick={() => setCurrentPage(p => Math.max(p - 1, 1))}
               className="p-1 rounded bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-40"
             >
               <ChevronLeft className="w-3.5 h-3.5" />
             </button>
-            <span className="px-2 font-mono">{currentPage} / {totalPages}</span>
+            <span className="px-2 font-mono">{safeCurrentPage} / {totalPages}</span>
             <button
-              disabled={currentPage === totalPages}
+              disabled={safeCurrentPage === totalPages}
               onClick={() => setCurrentPage(p => Math.min(p + 1, totalPages))}
               className="p-1 rounded bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-40"
             >

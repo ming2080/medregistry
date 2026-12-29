@@ -1,34 +1,10 @@
-export interface ReportTemplateItem {
-  id: string;
-  templateFile: string;
-  templateName: string;
-  templateDesc: string;
-  isDefault: boolean;
-  paperSize: string;
-  designer: string;
-  updatedAt: string;
-}
+import type { TestUnitTemplateConfig } from '../types/reportTemplate';
 
-export interface RestrictionCondition {
-  id: string;
-  applyCode: string;
-  applyName: string;
-  specimenType: string;
-  deptName: string;
-}
-
-export interface TestUnitTemplateConfig {
-  id: string;
-  seqNo: number;
-  subGroup: string;
-  unitName: string;
-  unitCode: string;
-  isConfigured: boolean;
-  creator: string;
-  updatedAt: string;
-  templates: ReportTemplateItem[];
-  restrictions: RestrictionCondition[];
-}
+export type {
+  ReportTemplateItem,
+  RestrictionCondition,
+  TestUnitTemplateConfig,
+} from '../types/reportTemplate';
 
 export const INITIAL_REPORT_TEMPLATE_CONFIGS: TestUnitTemplateConfig[] = [
   {
