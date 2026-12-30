@@ -24,41 +24,24 @@ import {
   ChevronRight
 } from './MenuIcon';
 import { UserProfile } from '../types/navigation';
-
-export interface InspectionItem {
-  id: string;
-  itemName: string;
-  checkValue: string;
-  standard: string;
-  result: '正常' | '合格' | '轻微偏差' | '异常';
-  unit?: string;
-  remarks?: string;
-}
-
-export interface DepartmentCheckRecord {
-  id: string;
-  deviceId: string;
-  deviceCode: string;
-  deviceName: string;
-  taskDate: string; // 任务日期
-  checkDate: string; // 检查日期
-  checker: string; // 检查者 (真实人名)
-  department: string; // 部门
-  conclusion: '合格' | '正常' | '轻微偏差' | '需整改';
-  notes: string;
-  items: InspectionItem[];
-}
-
-export interface DepartmentDevice {
-  id: string;
-  code: string;
-  name: string;
-  department: string;
-  model: string;
-  location: string;
-  status: '正常运行' | '维护中' | '在控备用';
-  totalChecks: number;
-}
+import type {
+  DepartmentCheckRecord,
+  DepartmentDevice,
+  InspectionCheckerFilter,
+  InspectionConclusionFilter,
+  InspectionItem,
+} from '../types/departmentInspection';
+import {
+  ADD_RECORD_ITEMS,
+  DEFAULT_INSPECTION_ITEMS,
+  LAB_STAFF_LIST,
+} from '../data/departmentInspectionConfig';
+import {
+  buildInspectionFilterOptions,
+  buildInspectionSummary,
+  filterInspectionRecords,
+} from '../utils/departmentInspectionSummary';
+import { DepartmentInspectionSummaryStrip } from './DepartmentInspectionSummaryStrip';
 
 interface DepartmentInspectionRecordViewProps {
   user: UserProfile;
@@ -348,6 +331,9 @@ export const DepartmentInspectionRecordView: React.FC<DepartmentInspectionRecord
   const [deviceSearchKeyword, setDeviceSearchKeyword] = useState<string>('');
   const [selectedDeviceId, setSelectedDeviceId] = useState<string>('DEV-001');
   const [selectedRecordId, setSelectedRecordId] = useState<string>('REC-20261030-001');
+  const [conclusionFilter, setConclusionFilter] =
+    useState<InspectionConclusionFilter>('全部结论');
+  const [checkerFilter, setCheckerFilter] = useState<InspectionCheckerFilter>('全部检查者');
 
   // 弹窗状态
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -375,26 +361,9 @@ export const DepartmentInspectionRecordView: React.FC<DepartmentInspectionRecord
     department: '生化组',
     conclusion: '合格',
     notes: '各检测项与运行基线完全符合国家临床实验室及原厂技术规范',
-    items: [
-      { id: 'item-new-1', itemName: '光学透光率与比色基线', checkValue: '0.0019 Abs', standard: '< 0.0050 Abs', result: '正常', remarks: '无杂散光干扰' },
-      { id: 'item-new-2', itemName: '反应槽恒温与水循环水流', checkValue: '37.01 ℃', standard: '37.0 ± 0.1 ℃', result: '正常', remarks: '温控稳定' },
-      { id: 'item-new-3', itemName: '进样探针防碰撞与液面感度', checkValue: '0.04s 迅速响应', standard: '≤ 0.08s', result: '正常', remarks: '垂直/水平防撞灵敏' },
-      { id: 'item-new-4', itemName: '纯水与清洗液供液负压压力', checkValue: '0.19 MPa / -84 kPa', standard: '压力范围受控', result: '正常', remarks: '管路通畅无挂滴' },
-    ],
+    items: DEFAULT_INSPECTION_ITEMS.map((it) => ({ ...it })),
   });
 
-  // 真实检验科医师/技师名单
-  const LAB_STAFF_LIST = [
-    { name: '陈志远', title: '主管检验师', dept: '生化组' },
-    { name: '王雪梅', title: '副主任检验师', dept: '免疫组' },
-    { name: '郭海平', title: '主管检验师', dept: '微生物组' },
-    { name: '赵立峰', title: '设备高级工程师', dept: '生化组' },
-    { name: '刘洋', title: '检验医师', dept: '临检组' },
-    { name: '孙晓东', title: '主管技师', dept: '质谱分子组' },
-    { name: '周丽娜', title: '检验师', dept: '微生物组' },
-    { name: '李明华', title: '主任医师', dept: '科主任办' },
-    { name: '张建华', title: '主任检验师', dept: '质控科' },
-  ];
 
   // 部门选项：由设备数据去重生成并带台数，新增设备后自动出现新部门
   const DEPARTMENT_OPTIONS = useMemo(() => {
@@ -442,21 +411,43 @@ export const DepartmentInspectionRecordView: React.FC<DepartmentInspectionRecord
     );
   }, [recordList, currentDevice]);
 
-  // 当前选中的检查记录
-  const currentRecord = useMemo(() => {
-    if (deviceRecords.length === 0) return null;
-    return deviceRecords.find((r) => r.id === selectedRecordId) || deviceRecords[0];
-  }, [deviceRecords, selectedRecordId]);
+  // 结论/检查者筛选选项由当前设备记录去重生成并带条数
+  const recordFilterOptions = useMemo(
+    () => buildInspectionFilterOptions(deviceRecords),
+    [deviceRecords]
+  );
 
-  // 当设备切换时，自动选定该设备的第一条检查记录
+  // 筛选后的检查记录与汇总（汇总由筛选后列表推导，随筛选联动）
+  const filteredRecords = useMemo(
+    () => filterInspectionRecords(deviceRecords, conclusionFilter, checkerFilter),
+    [deviceRecords, conclusionFilter, checkerFilter]
+  );
+  const recordSummary = useMemo(
+    () => buildInspectionSummary(deviceRecords, filteredRecords),
+    [deviceRecords, filteredRecords]
+  );
+
+  // 当前选中的检查记录（在筛选结果内选定）
+  const currentRecord = useMemo(() => {
+    if (filteredRecords.length === 0) return null;
+    return filteredRecords.find((r) => r.id === selectedRecordId) || filteredRecords[0];
+  }, [filteredRecords, selectedRecordId]);
+
+  // 设备切换时重置记录筛选，避免旧筛选把新设备记录全部滤掉
   React.useEffect(() => {
-    if (deviceRecords.length > 0) {
-      const exists = deviceRecords.some((r) => r.id === selectedRecordId);
+    setConclusionFilter('全部结论');
+    setCheckerFilter('全部检查者');
+  }, [selectedDeviceId]);
+
+  // 当设备或筛选改变导致选中记录不在筛选结果内时，自动选定第一条
+  React.useEffect(() => {
+    if (filteredRecords.length > 0) {
+      const exists = filteredRecords.some((r) => r.id === selectedRecordId);
       if (!exists) {
-        setSelectedRecordId(deviceRecords[0].id);
+        setSelectedRecordId(filteredRecords[0].id);
       }
     }
-  }, [deviceRecords, selectedRecordId]);
+  }, [filteredRecords, selectedRecordId]);
 
   // 处理新增检查记录
   const handleOpenAddModal = () => {
@@ -469,12 +460,7 @@ export const DepartmentInspectionRecordView: React.FC<DepartmentInspectionRecord
       department: defaultDev.department,
       conclusion: '合格',
       notes: `对 ${defaultDev.name} 进行开机常规功能及关键性能指标核查`,
-      items: [
-        { id: `itm-add-1`, itemName: '主光学系统透光率与空白基线', checkValue: '0.0020 Abs', standard: '< 0.0050 Abs', result: '正常', remarks: '光路清洁无灰尘' },
-        { id: 'itm-add-2', itemName: '工作温控箱/恒温槽精确度', checkValue: '37.02 ℃', standard: '37.0 ± 0.1 ℃', result: '正常', remarks: '测温稳定' },
-        { id: 'itm-add-3', itemName: '加样针与试剂探针液位感应灵敏度', checkValue: '0.04s 响应', standard: '≤ 0.08s', result: '正常', remarks: '感应可靠' },
-        { id: 'itm-add-4', itemName: '流路密封性与抽滤负压正常度', checkValue: '-84.2 kPa', standard: '-80 ~ -90 kPa', result: '正常', remarks: '无渗漏' },
-      ],
+      items: ADD_RECORD_ITEMS.map((it) => ({ ...it })),
     });
     setIsAddModalOpen(true);
   };
@@ -779,6 +765,39 @@ export const DepartmentInspectionRecordView: React.FC<DepartmentInspectionRecord
             </button>
           </div>
 
+          {/* 结论与检查者筛选（选项由当前设备记录去重带计数） */}
+          <div className="p-2 px-3.5 border-b border-slate-100 bg-slate-50/70 flex items-center gap-2 shrink-0">
+            <Filter className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+            <select
+              value={conclusionFilter}
+              onChange={(e) =>
+                setConclusionFilter(e.target.value as InspectionConclusionFilter)
+              }
+              className="flex-1 min-w-0 px-2 py-1 bg-white border border-slate-200 rounded text-xs text-slate-700 focus:outline-none focus:border-sky-500 cursor-pointer"
+            >
+              <option value="全部结论">全部结论（{deviceRecords.length}条）</option>
+              {recordFilterOptions.conclusions.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.value}（{opt.count}条）
+                </option>
+              ))}
+            </select>
+            <select
+              value={checkerFilter}
+              onChange={(e) => setCheckerFilter(e.target.value)}
+              className="flex-1 min-w-0 px-2 py-1 bg-white border border-slate-200 rounded text-xs text-slate-700 focus:outline-none focus:border-sky-500 cursor-pointer"
+            >
+              <option value="全部检查者">全部检查者（{deviceRecords.length}条）</option>
+              {recordFilterOptions.checkers.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.value}（{opt.count}条）
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <DepartmentInspectionSummaryStrip summary={recordSummary} />
+
           {/* 中间表格：任务日期 | 检查日期 | 检查者 | 部门 | 操作 */}
           <div className="flex-1 min-h-0 overflow-y-auto">
             <table className="w-full border-collapse text-left text-xs">
@@ -793,7 +812,7 @@ export const DepartmentInspectionRecordView: React.FC<DepartmentInspectionRecord
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {deviceRecords.map((rec) => {
+                {filteredRecords.map((rec) => {
                   const isSelected = rec.id === currentRecord?.id;
                   return (
                     <tr
@@ -852,11 +871,15 @@ export const DepartmentInspectionRecordView: React.FC<DepartmentInspectionRecord
                   );
                 })}
 
-                {deviceRecords.length === 0 && (
+                {filteredRecords.length === 0 && (
                   <tr>
                     <td colSpan={6} className="py-12 text-center text-slate-400">
                       <div className="space-y-2">
-                        <p>该设备暂无检查记录</p>
+                        <p>
+                          {deviceRecords.length === 0
+                            ? '该设备暂无检查记录'
+                            : '当前筛选条件下无检查记录'}
+                        </p>
                         <button
                           onClick={handleOpenAddModal}
                           className="px-3 py-1 bg-sky-50 text-sky-700 hover:bg-sky-100 border border-sky-200 rounded text-xs font-semibold inline-flex items-center gap-1"
@@ -874,7 +897,7 @@ export const DepartmentInspectionRecordView: React.FC<DepartmentInspectionRecord
 
           {/* 表格底部统计 */}
           <div className="p-2.5 border-t border-slate-200 bg-slate-50 text-[11px] text-slate-500 flex items-center justify-between shrink-0 font-mono">
-            <span>合计: {deviceRecords.length} 条</span>
+            <span>合计: {filteredRecords.length}/{deviceRecords.length} 条</span>
             <span className="text-slate-500">
               {currentRecord ? `当前选中: ${currentRecord.taskDate} (${currentRecord.checker})` : '未选择'}
             </span>
