@@ -1,11 +1,30 @@
 import React, { useState, useMemo } from 'react';
+import { INITIAL_QC_PROJECTS } from '../data/microbiologyQcProjectData';
 import {
-  QcMainType,
-  QcValueOption,
-  QcProjectItem,
+  HOSPITAL_UNIT_OPTIONS,
   QC_CATEGORY_MAPPINGS,
-  INITIAL_QC_PROJECTS,
-} from '../data/microbiologyQcProjectData';
+  QC_CONTROL_RESULTS,
+  QC_MAIN_TYPES,
+  QC_PROJECT_PAGE_CONFIG,
+  QC_PROJECT_STATUS_FILTERS,
+  QC_VALUE_TYPE_OPTIONS,
+  createDefaultValueOptions,
+} from '../data/microbiologyQcProjectConfig';
+import type {
+  QcMainType,
+  QcProjectItem,
+  QcProjectStatusFilter,
+  QcValueOption,
+} from '../types/microbiologyQcProject';
+import {
+  buildQcProjectFilterOptions,
+  cleanValueOptions,
+  countQcProjects,
+  filterQcProjects,
+  summarizeFilteredQcProjects,
+  validateQcProjectSave,
+} from '../utils/microbiologyQcProjectSummary';
+import { MicrobiologyQcProjectSummaryStrip } from './MicrobiologyQcProjectSummaryStrip';
 import { UserProfile } from '../types/navigation';
 import {
   Search,
@@ -39,36 +58,58 @@ export const MicrobiologyQcProjectView: React.FC<MicrobiologyQcProjectViewProps>
   triggerAction,
 }) => {
   // 1. Top bar: 单位名称
-  const [selectedHospitalUnit, setSelectedHospitalUnit] = useState<string>('中心医院');
+  const [selectedHospitalUnit, setSelectedHospitalUnit] = useState<string>(
+    HOSPITAL_UNIT_OPTIONS[0].value
+  );
 
   // 2. Left column: 质控类型 ('试剂仪器质控' | '鉴定药敏质控')
   // Requirement: "点击左侧知识类型，右侧要跟着变化"
-  const [activeQcType, setActiveQcType] = useState<QcMainType>('试剂仪器质控');
+  const [activeQcType, setActiveQcType] = useState<QcMainType>(
+    QC_PROJECT_PAGE_CONFIG.defaultQcType
+  );
 
   // 3. Middle-left column: 质控对象类别 (e.g., 培养基, 染色剂, etc.)
-  const [selectedCategory, setSelectedCategory] = useState<string>('培养基');
+  const [selectedCategory, setSelectedCategory] = useState<string>(
+    QC_PROJECT_PAGE_CONFIG.defaultCategory
+  );
 
   // Main Projects Dataset
   const [projects, setProjects] = useState<QcProjectItem[]>(INITIAL_QC_PROJECTS);
 
   // Selected Project for details and editing
-  const [selectedProjectId, setSelectedProjectId] = useState<string>('qcp-10'); // default: 菌落情况
+  const [selectedProjectId, setSelectedProjectId] = useState<string>(
+    QC_PROJECT_PAGE_CONFIG.defaultSelectedProjectId
+  ); // default: 菌落情况
   const [editingProjectId, setEditingProjectId] = useState<string | null>(null);
 
-  // Bottom-Left Form: 项目编辑
-  const [formProjectName, setFormProjectName] = useState<string>('菌落情况');
-  const [formValueType, setFormValueType] = useState<QcProjectItem['valueType']>('固定值');
-  const [formProjectDesc, setFormProjectDesc] = useState<string>('有无细菌描述');
+  // Bottom-Left Form: 项目编辑（初始值取默认选中项目的数据，不再写死一份）
+  const defaultProject =
+    INITIAL_QC_PROJECTS.find((item) => item.id === QC_PROJECT_PAGE_CONFIG.defaultSelectedProjectId) ??
+    INITIAL_QC_PROJECTS[0];
+  const [formProjectName, setFormProjectName] = useState<string>(defaultProject.projectName);
+  const [formValueType, setFormValueType] = useState<QcProjectItem['valueType']>(
+    defaultProject.valueType
+  );
+  const [formProjectDesc, setFormProjectDesc] = useState<string>(defaultProject.projectDescription);
 
   // Bottom-Right Form: 项目固定值编辑
   const [formValueOptions, setFormValueOptions] = useState<QcValueOption[]>([
-    { id: 'v-temp-1', itemValue: '无细菌生长', controlResult: '在控', isDefault: true },
-    { id: 'v-temp-2', itemValue: '有细菌生长', controlResult: '失控', isDefault: false },
-    { id: 'v-temp-3', itemValue: '生长不良', controlResult: '失控', isDefault: false },
+    ...defaultProject.valueOptions,
   ]);
 
   // Search keyword for projects
   const [searchKeyword, setSearchKeyword] = useState<string>('');
+
+  // 项目列表筛选：值类型 / 状态 / 维护人（下拉选项由当前类别数据去重生成并带条数）
+  const [valueTypeFilter, setValueTypeFilter] = useState<string>('全部');
+  const [statusFilter, setStatusFilter] = useState<QcProjectStatusFilter>('全部');
+  const [operatorFilter, setOperatorFilter] = useState<string>('全部');
+  const resetProjectFilters = () => {
+    setSearchKeyword('');
+    setValueTypeFilter('全部');
+    setStatusFilter('全部');
+    setOperatorFilter('全部');
+  };
 
   // Toast
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -85,6 +126,7 @@ export const MicrobiologyQcProjectView: React.FC<MicrobiologyQcProjectViewProps>
 
   // Switch QC Main Type
   const handleSelectQcType = (type: QcMainType) => {
+    resetProjectFilters();
     setActiveQcType(type);
     const newCats = QC_CATEGORY_MAPPINGS[type];
     const defaultCat = newCats[0] || '';
@@ -105,6 +147,7 @@ export const MicrobiologyQcProjectView: React.FC<MicrobiologyQcProjectViewProps>
 
   // Switch Object Category
   const handleSelectCategory = (cat: string) => {
+    resetProjectFilters();
     setSelectedCategory(cat);
     const matching = projects.filter((p) => p.qcType === activeQcType && p.category === cat);
     if (matching.length > 0) {
@@ -118,21 +161,41 @@ export const MicrobiologyQcProjectView: React.FC<MicrobiologyQcProjectViewProps>
     showNotice(`已切换质控对象类别至【${cat}】`);
   };
 
+  // 左侧两列计数一次遍历推导
+  const projectCounts = useMemo(
+    () => countQcProjects(projects, activeQcType),
+    [projects, activeQcType]
+  );
+
+  // 当前类别项目与筛选下拉选项（只展示实际出现的值并带条数）
+  const categoryProjects = useMemo(
+    () => projects.filter((p) => p.qcType === activeQcType && p.category === selectedCategory),
+    [projects, activeQcType, selectedCategory]
+  );
+  const filterOptions = useMemo(
+    () => buildQcProjectFilterOptions(categoryProjects),
+    [categoryProjects]
+  );
+
   // Filtered projects
-  const filteredProjects = useMemo(() => {
-    return projects.filter((p) => {
-      if (p.qcType !== activeQcType) return false;
-      if (p.category !== selectedCategory) return false;
-      if (searchKeyword.trim()) {
-        const q = searchKeyword.trim().toLowerCase();
-        return (
-          p.projectName.toLowerCase().includes(q) ||
-          p.projectDescription.toLowerCase().includes(q)
-        );
-      }
-      return true;
-    });
-  }, [projects, activeQcType, selectedCategory, searchKeyword]);
+  const filteredProjects = useMemo(
+    () =>
+      filterQcProjects(projects, {
+        qcType: activeQcType,
+        category: selectedCategory,
+        searchKeyword,
+        valueType: valueTypeFilter,
+        status: statusFilter,
+        operator: operatorFilter,
+      }),
+    [projects, activeQcType, selectedCategory, searchKeyword, valueTypeFilter, statusFilter, operatorFilter]
+  );
+
+  // 汇总条由筛选后列表推导
+  const filteredSummary = useMemo(
+    () => summarizeFilteredQcProjects(filteredProjects),
+    [filteredProjects]
+  );
 
   // Active Project
   const activeProject = useMemo(() => {
@@ -172,9 +235,24 @@ export const MicrobiologyQcProjectView: React.FC<MicrobiologyQcProjectViewProps>
     showNotice(`已载入项目【${item.projectName}】进行编辑`);
   };
 
-  // Delete project
+  // Delete project；删掉当前选中项时自动落到同类别下一项，无剩余则清空表单
   const handleDeleteProject = (id: string) => {
-    setProjects((prev) => prev.filter((p) => p.id !== id));
+    const remaining = projects.filter((p) => p.id !== id);
+    setProjects(remaining);
+    if (id === selectedProjectId) {
+      const next = remaining.find(
+        (p) => p.qcType === activeQcType && p.category === selectedCategory
+      );
+      if (next) {
+        handleSelectProject(next);
+      } else {
+        setSelectedProjectId('');
+        setEditingProjectId(null);
+        setFormProjectName('');
+        setFormProjectDesc('');
+        setFormValueOptions([]);
+      }
+    }
     showNotice('质控项目已删除');
   };
 
@@ -182,12 +260,9 @@ export const MicrobiologyQcProjectView: React.FC<MicrobiologyQcProjectViewProps>
   const handleResetForm = () => {
     setEditingProjectId(null);
     setFormProjectName('');
-    setFormValueType('固定值');
+    setFormValueType(QC_PROJECT_PAGE_CONFIG.defaultValueType);
     setFormProjectDesc('');
-    setFormValueOptions([
-      { id: `vo-${Date.now()}-1`, itemValue: '正常在控', controlResult: '在控', isDefault: true },
-      { id: `vo-${Date.now()}-2`, itemValue: '异常失控', controlResult: '失控', isDefault: false },
-    ]);
+    setFormValueOptions(createDefaultValueOptions(Date.now()));
   };
 
   // Add a value option in bottom-right form
@@ -231,12 +306,24 @@ export const MicrobiologyQcProjectView: React.FC<MicrobiologyQcProjectViewProps>
 
   // Save Project & Values
   const handleSaveProject = () => {
-    if (!formProjectName.trim()) {
-      showNotice('请填写质控项目名称！');
+    const validationError = validateQcProjectSave({
+      projects,
+      editingProjectId,
+      qcType: activeQcType,
+      category: selectedCategory,
+      projectName: formProjectName,
+      valueType: formValueType,
+      valueOptions: formValueOptions,
+    });
+    if (validationError) {
+      showNotice(validationError);
       return;
     }
-    const operator = user?.name ? `${user.name}主管检验师` : '李晓红主管检验师';
-    const currentTime = '2026-10-30 11:35:00';
+    const cleanedValueOptions = cleanValueOptions(formValueOptions);
+    const operator = user?.name
+      ? `${user.name}主管检验师`
+      : QC_PROJECT_PAGE_CONFIG.defaultOperator;
+    const currentTime = QC_PROJECT_PAGE_CONFIG.saveOperateTime;
 
     if (editingProjectId) {
       setProjects((prev) =>
@@ -247,7 +334,7 @@ export const MicrobiologyQcProjectView: React.FC<MicrobiologyQcProjectViewProps>
                 projectName: formProjectName.trim(),
                 valueType: formValueType,
                 projectDescription: formProjectDesc.trim(),
-                valueOptions: formValueOptions,
+                valueOptions: cleanedValueOptions,
                 operator,
                 operateTime: currentTime,
               }
@@ -266,7 +353,7 @@ export const MicrobiologyQcProjectView: React.FC<MicrobiologyQcProjectViewProps>
         isEnabled: true,
         operator,
         operateTime: currentTime,
-        valueOptions: formValueOptions,
+        valueOptions: cleanedValueOptions,
       };
       setProjects((prev) => [newProj, ...prev]);
       setSelectedProjectId(newProj.id);
@@ -290,9 +377,11 @@ export const MicrobiologyQcProjectView: React.FC<MicrobiologyQcProjectViewProps>
         <div className="flex items-center gap-6">
           <div className="flex items-center gap-2">
             <Sliders className="w-4 h-4 text-sky-600" />
-            <span className="font-bold text-slate-800 text-sm">微生物质控项目管理</span>
+            <span className="font-bold text-slate-800 text-sm">
+              {QC_PROJECT_PAGE_CONFIG.title}
+            </span>
             <span className="px-2 py-0.5 rounded text-[11px] bg-sky-50 text-sky-700 border border-sky-200 font-medium">
-              ISO 15189 准则
+              {QC_PROJECT_PAGE_CONFIG.standardBadge}
             </span>
           </div>
 
@@ -309,9 +398,11 @@ export const MicrobiologyQcProjectView: React.FC<MicrobiologyQcProjectViewProps>
               }}
               className="bg-slate-50 border border-slate-300 rounded px-2.5 py-1 text-slate-800 font-semibold focus:outline-none focus:ring-1 focus:ring-sky-500 cursor-pointer"
             >
-              <option value="中心医院">中心医院 (微生物核心实验室)</option>
-              <option value="东城第一分院">东城第一分院 (综合质控组)</option>
-              <option value="滨海妇女儿童院区">滨海妇女儿童院区 (妇儿质控中心)</option>
+              {HOSPITAL_UNIT_OPTIONS.map((unit) => (
+                <option key={unit.value} value={unit.value}>
+                  {unit.label}
+                </option>
+              ))}
             </select>
           </div>
         </div>
@@ -319,11 +410,14 @@ export const MicrobiologyQcProjectView: React.FC<MicrobiologyQcProjectViewProps>
         <div className="flex items-center gap-4 text-slate-500 text-[11px]">
           <span className="flex items-center gap-1">
             <Clock className="w-3.5 h-3.5 text-slate-400" />
-            质控受控时间: <strong className="text-slate-700 font-mono">2026-10-30</strong>
+            质控受控时间:{' '}
+            <strong className="text-slate-700 font-mono">
+              {QC_PROJECT_PAGE_CONFIG.controlledDate}
+            </strong>
           </span>
           <span className="flex items-center gap-1">
             <User className="w-3.5 h-3.5 text-slate-400" />
-            质控主任: <strong className="text-slate-700">郭彩霞主任医师</strong>
+            质控主任: <strong className="text-slate-700">{QC_PROJECT_PAGE_CONFIG.director}</strong>
           </span>
           <button
             onClick={() => showNotice('质控项目字典与阈值配置已重新加载！')}
@@ -345,12 +439,12 @@ export const MicrobiologyQcProjectView: React.FC<MicrobiologyQcProjectViewProps>
               质控类型
             </span>
             <span className="text-[10px] bg-slate-200 text-slate-600 px-1.5 py-0.5 rounded font-mono">
-              2 类
+              {QC_MAIN_TYPES.length} 类
             </span>
           </div>
 
           <div className="p-2 space-y-1.5 flex-1 overflow-y-auto">
-            {(['试剂仪器质控', '鉴定药敏质控'] as QcMainType[]).map((type) => {
+            {QC_MAIN_TYPES.map((type) => {
               const isActive = activeQcType === type;
               return (
                 <button
@@ -371,7 +465,7 @@ export const MicrobiologyQcProjectView: React.FC<MicrobiologyQcProjectViewProps>
                     <span>{type}</span>
                   </div>
                   <span className="text-[10px] font-mono text-slate-400">
-                    {projects.filter((p) => p.qcType === type).length}
+                    {projectCounts.byType.get(type) ?? 0}
                   </span>
                 </button>
               );
@@ -379,7 +473,12 @@ export const MicrobiologyQcProjectView: React.FC<MicrobiologyQcProjectViewProps>
           </div>
 
           <div className="p-3 border-t border-slate-200 bg-slate-50 text-[11px] text-slate-500">
-            <div>质控准则: <strong className="text-emerald-700 font-mono">CNAS CL02</strong></div>
+            <div>
+              质控准则:{' '}
+              <strong className="text-emerald-700 font-mono">
+                {QC_PROJECT_PAGE_CONFIG.criterion}
+              </strong>
+            </div>
             <div className="mt-0.5">机构: {selectedHospitalUnit}</div>
           </div>
         </div>
@@ -399,9 +498,8 @@ export const MicrobiologyQcProjectView: React.FC<MicrobiologyQcProjectViewProps>
           <div className="p-2 space-y-1 flex-1 overflow-y-auto">
             {availableCategories.map((cat) => {
               const isSelected = selectedCategory === cat;
-              const count = projects.filter(
-                (p) => p.qcType === activeQcType && p.category === cat
-              ).length;
+              const count = projectCounts.byCategory.get(cat) ?? 0;
+              const disabledCount = projectCounts.disabledByCategory.get(cat) ?? 0;
               return (
                 <button
                   key={cat}
@@ -413,7 +511,10 @@ export const MicrobiologyQcProjectView: React.FC<MicrobiologyQcProjectViewProps>
                   }`}
                 >
                   <span>{cat}</span>
-                  <span className="text-[10px] font-mono text-slate-400">{count}</span>
+                  <span className="text-[10px] font-mono text-slate-400">
+                    {count}
+                    {disabledCount > 0 && `（停用 ${disabledCount}）`}
+                  </span>
                 </button>
               );
             })}
@@ -438,14 +539,56 @@ export const MicrobiologyQcProjectView: React.FC<MicrobiologyQcProjectViewProps>
                   </span>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap justify-end">
+                  <select
+                    value={valueTypeFilter}
+                    onChange={(e) => setValueTypeFilter(e.target.value)}
+                    className="py-1 bg-white border border-slate-300 rounded text-slate-700 text-xs focus:ring-1 focus:ring-sky-500 cursor-pointer"
+                    title="按值类型筛选"
+                  >
+                    <option value="全部">全部值类型 ({categoryProjects.length})</option>
+                    {filterOptions.valueTypes.map((o) => (
+                      <option key={o.name} value={o.name}>
+                        {o.name} ({o.count})
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={statusFilter}
+                    onChange={(e) => setStatusFilter(e.target.value as QcProjectStatusFilter)}
+                    className="py-1 bg-white border border-slate-300 rounded text-slate-700 text-xs focus:ring-1 focus:ring-sky-500 cursor-pointer"
+                    title="按启用状态筛选"
+                  >
+                    {QC_PROJECT_STATUS_FILTERS.map((status) => (
+                      <option key={status} value={status}>
+                        {status === '全部'
+                          ? `全部状态 (${categoryProjects.length})`
+                          : status === '启用'
+                            ? `启用 (${filterOptions.enabledCount})`
+                            : `停用 (${filterOptions.disabledCount})`}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={operatorFilter}
+                    onChange={(e) => setOperatorFilter(e.target.value)}
+                    className="py-1 bg-white border border-slate-300 rounded text-slate-700 text-xs focus:ring-1 focus:ring-sky-500 cursor-pointer"
+                    title="按维护人筛选"
+                  >
+                    <option value="全部">全部维护人 ({categoryProjects.length})</option>
+                    {filterOptions.operators.map((o) => (
+                      <option key={o.name} value={o.name}>
+                        {o.name} ({o.count})
+                      </option>
+                    ))}
+                  </select>
                   <div className="relative">
                     <input
                       type="text"
-                      placeholder="搜索项目名称/说明..."
+                      placeholder="搜索项目/说明/维护人/固定值..."
                       value={searchKeyword}
                       onChange={(e) => setSearchKeyword(e.target.value)}
-                      className="pl-2 pr-6 py-1 bg-white border border-slate-300 rounded text-slate-700 text-xs w-44 focus:ring-1 focus:ring-sky-500"
+                      className="pl-2 pr-6 py-1 bg-white border border-slate-300 rounded text-slate-700 text-xs w-48 focus:ring-1 focus:ring-sky-500"
                     />
                     <Search className="w-3 h-3 text-slate-400 absolute right-2 top-2" />
                   </div>
@@ -458,6 +601,12 @@ export const MicrobiologyQcProjectView: React.FC<MicrobiologyQcProjectViewProps>
                   </button>
                 </div>
               </div>
+
+              <MicrobiologyQcProjectSummaryStrip
+                summary={filteredSummary}
+                categoryTotal={categoryProjects.length}
+                activeProject={activeProject}
+              />
 
               {/* Projects Table */}
               <div className="flex-1 overflow-y-auto">
@@ -543,7 +692,9 @@ export const MicrobiologyQcProjectView: React.FC<MicrobiologyQcProjectViewProps>
                     {filteredProjects.length === 0 && (
                       <tr>
                         <td colSpan={5} className="py-12 text-center text-slate-400">
-                          暂无质控项目，请点击右上角「新建项目」
+                          {categoryProjects.length === 0
+                            ? '暂无质控项目，请点击右上角「新建项目」'
+                            : '当前筛选条件下无质控项目，请调整筛选或搜索关键字'}
                         </td>
                       </tr>
                     )}
@@ -670,9 +821,11 @@ export const MicrobiologyQcProjectView: React.FC<MicrobiologyQcProjectViewProps>
                   onChange={(e) => setFormValueType(e.target.value as any)}
                   className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded text-slate-800 focus:outline-none focus:ring-1 focus:ring-sky-500"
                 >
-                  <option value="固定值">固定值 (选项列表判定)</option>
-                  <option value="数值型">数值型 (范围区间判断)</option>
-                  <option value="文本描述">文本描述 (手工自由录入)</option>
+                  {QC_VALUE_TYPE_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
                 </select>
               </div>
 
@@ -741,9 +894,11 @@ export const MicrobiologyQcProjectView: React.FC<MicrobiologyQcProjectViewProps>
                             : 'bg-amber-50 text-amber-800 border border-amber-300'
                         }`}
                       >
-                        <option value="在控">在控</option>
-                        <option value="失控">失控</option>
-                        <option value="警告">警告</option>
+                        {QC_CONTROL_RESULTS.map((result) => (
+                          <option key={result} value={result}>
+                            {result}
+                          </option>
+                        ))}
                       </select>
                     </div>
 

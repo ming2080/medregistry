@@ -1,37 +1,19 @@
-// 微生物系统 -> 基础设置 -> 质控项目管理数据模型与初始数据集
+// 微生物系统 -> 基础设置 -> 质控项目管理初始数据集
+// 类型见 src/types/microbiologyQcProject.ts，机构/类别等配置见
+// src/data/microbiologyQcProjectConfig.ts；此处保留类型与类别映射的再导出，
+// 兼容既有引用路径。
 
-export type QcMainType = '试剂仪器质控' | '鉴定药敏质控';
+import type { QcProjectItem } from '../types/microbiologyQcProject';
 
-export interface QcValueOption {
-  id: string;
-  itemValue: string;      // e.g. '无细菌生长', '有细菌生长', '生长不良'
-  controlResult: '在控' | '失控' | '警告';
-  isDefault: boolean;
-}
-
-export interface QcProjectItem {
-  id: string;
-  qcType: QcMainType;
-  category: string;       // e.g. '培养基', '染色剂', '诊断试剂', 'API试剂', '高压灭菌锅'
-  projectName: string;    // e.g. '制备日期', '失效日期', '颜色', '透明度', 'PH', '菌落情况'
-  valueType: '固定值' | '数值型' | '文本描述';
-  projectDescription: string;
-  isEnabled: boolean;
-  operator: string;
-  operateTime: string;
-  valueOptions: QcValueOption[];
-}
-
-export interface QcCategoryConfig {
-  qcType: QcMainType;
-  categories: string[];
-}
-
-// 质控类型与对象类别对应关系
-export const QC_CATEGORY_MAPPINGS: Record<QcMainType, string[]> = {
-  '试剂仪器质控': ['培养基', '染色剂', '诊断试剂', 'API试剂', '高压灭菌锅'],
-  '鉴定药敏质控': ['MALDI-TOF质谱仪', 'VITEK 2测试卡', 'KB药敏纸片', '微量肉汤稀释板', 'E-test药敏条'],
-};
+export type {
+  QcCategoryConfig,
+  QcControlResult,
+  QcMainType,
+  QcProjectItem,
+  QcValueOption,
+  QcValueType,
+} from '../types/microbiologyQcProject';
+export { QC_CATEGORY_MAPPINGS } from './microbiologyQcProjectConfig';
 
 // 初始质控项目列表 (完整还原 screenshot image_2f9cc129.png 培养基各项及丰富临床质控数据)
 export const INITIAL_QC_PROJECTS: QcProjectItem[] = [
