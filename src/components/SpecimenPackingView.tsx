@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { UserProfile } from '../types/navigation';
 import {
   PackageBatchItem,
@@ -9,6 +9,23 @@ import {
   DEFAULT_PACK_START_DATE,
   DEFAULT_PACK_END_DATE,
 } from '../data/specimenPackingData';
+import {
+  PACK_STATUS_BADGE_CLASS,
+  PACK_STATUS_DOT_CLASS,
+  PATIENT_TYPE_CLASS,
+  SAMPLE_TYPE_DOT_CLASS,
+  DEFAULT_NEW_PACK,
+  PACK_PRINTER_OPTIONS,
+  PACK_LABEL_SIZE_OPTIONS,
+} from '../data/specimenPackingConfig';
+import {
+  buildPackStatusTabs,
+  filterPackages,
+  summarizeFilteredPackages,
+  summarizePackDetails,
+} from '../utils/specimenPackingSummary';
+import { countedOptions } from '../utils/countedOptions';
+import { SpecimenPackingSummaryStrip } from './SpecimenPackingSummaryStrip';
 import {
   Search,
   Printer,
@@ -51,6 +68,8 @@ export const SpecimenPackingView: React.FC<SpecimenPackingViewProps> = ({
   const [startDate, setStartDate] = useState<string>(DEFAULT_PACK_START_DATE);
   const [endDate, setEndDate] = useState<string>(DEFAULT_PACK_END_DATE);
   const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [packerFilter, setPackerFilter] = useState<string>('all');
+  const [destinationFilter, setDestinationFilter] = useState<string>('all');
   const [searchKeyword, setSearchKeyword] = useState<string>('');
 
   // 3. 当前选中的包条码 (默认选中第一条 18121700001)
@@ -64,17 +83,16 @@ export const SpecimenPackingView: React.FC<SpecimenPackingViewProps> = ({
   const [isSettingModalOpen, setIsSettingModalOpen] = useState(false);
 
   // 5. 新建打包表单状态
-  const [newPacker, setNewPacker] = useState('陈晓琳');
-  const [newDestination, setNewDestination] = useState('检验科中心生化室');
-  const [newFromDept, setNewFromDept] = useState('内科病区采血站');
-  const [selectedCandidateIds, setSelectedCandidateIds] = useState<string[]>([
-    'CAND-01',
-    'CAND-02',
-  ]);
+  const [newPacker, setNewPacker] = useState(DEFAULT_NEW_PACK.packer);
+  const [newDestination, setNewDestination] = useState(DEFAULT_NEW_PACK.destination);
+  const [newFromDept, setNewFromDept] = useState(DEFAULT_NEW_PACK.fromDept);
+  const [selectedCandidateIds, setSelectedCandidateIds] = useState<string[]>(
+    DEFAULT_NEW_PACK.candidateIds
+  );
 
   // 6. 打印设置状态
-  const [packPrinter, setPackPrinter] = useState('TSC TX200 (病区打包标签专用机)');
-  const [packLabelSize, setPackLabelSize] = useState('80mm × 50mm (箱签/包签大标)');
+  const [packPrinter, setPackPrinter] = useState(PACK_PRINTER_OPTIONS[0]);
+  const [packLabelSize, setPackLabelSize] = useState(PACK_LABEL_SIZE_OPTIONS[0].value);
 
   // 统计指标
   const metrics = useMemo(() => {
@@ -85,37 +103,39 @@ export const SpecimenPackingView: React.FC<SpecimenPackingViewProps> = ({
     return { totalPacks, packedCount, deliveredCount, totalTubes };
   }, [packages, details]);
 
-  // 状态页签由包批次数据去重生成并带条数
-  const statusTabs = useMemo(() => {
-    const counts = new Map<string, number>();
-    packages.forEach((pkg) => counts.set(pkg.status, (counts.get(pkg.status) || 0) + 1));
-    return [
-      { value: 'all', label: '全部批次', count: packages.length, activeClass: 'text-slate-900' },
-      ...Array.from(counts.entries()).map(([value, count]) => ({
-        value,
-        label: value,
-        count,
-        activeClass: value === '已打包' ? 'text-sky-700' : value === '已送检' ? 'text-emerald-700' : 'text-slate-900',
-      })),
-    ];
-  }, [packages]);
+  // 状态页签由包批次数据去重生成并带条数（按配置顺序只展示实际出现的状态）
+  const statusTabs = useMemo(() => buildPackStatusTabs(packages), [packages]);
 
-  // 过滤后的包列表
-  const filteredPackages = useMemo(() => {
-    return packages.filter((pkg) => {
-      if (statusFilter !== 'all' && pkg.status !== statusFilter) return false;
-      if (searchKeyword.trim()) {
-        const kw = searchKeyword.trim().toLowerCase();
-        const match =
-          pkg.packageBarcode.toLowerCase().includes(kw) ||
-          pkg.packer.toLowerCase().includes(kw) ||
-          pkg.destinationDept.toLowerCase().includes(kw) ||
-          (pkg.transferBoxNo && pkg.transferBoxNo.toLowerCase().includes(kw));
-        if (!match) return false;
-      }
-      return true;
-    });
-  }, [packages, statusFilter, searchKeyword]);
+  // 打包人 / 目的科室下拉由包批次数据去重生成并带条数
+  const packerOptions = useMemo(() => countedOptions(packages, (pkg) => pkg.packer), [packages]);
+  const destinationOptions = useMemo(
+    () => countedOptions(packages, (pkg) => pkg.destinationDept),
+    [packages]
+  );
+
+  // 过滤后的包列表：打包时间范围真实过滤，搜索扩到出发/目的科室、箱号与状态
+  const filteredPackages = useMemo(
+    () =>
+      filterPackages(packages, {
+        startDate,
+        endDate,
+        status: statusFilter,
+        packer: packerFilter,
+        destination: destinationFilter,
+        keyword: searchKeyword,
+      }),
+    [packages, startDate, endDate, statusFilter, packerFilter, destinationFilter, searchKeyword]
+  );
+
+  // 筛选后选中包不在结果中时，自动落到筛选结果第一批，避免明细与列表脱节
+  useEffect(() => {
+    if (
+      filteredPackages.length > 0 &&
+      !filteredPackages.some((pkg) => pkg.packageBarcode === selectedPackageBarcode)
+    ) {
+      setSelectedPackageBarcode(filteredPackages[0].packageBarcode);
+    }
+  }, [filteredPackages, selectedPackageBarcode]);
 
   // 当前选中包对象与明细
   const currentPackage = useMemo(() => {
@@ -125,6 +145,16 @@ export const SpecimenPackingView: React.FC<SpecimenPackingViewProps> = ({
   const currentDetails = useMemo(() => {
     return details.filter((d) => d.packageBarcode === selectedPackageBarcode);
   }, [details, selectedPackageBarcode]);
+
+  // 汇总条数据：筛选后批次构成 + 当前包明细构成，全部实时推导
+  const filteredSummary = useMemo(
+    () => summarizeFilteredPackages(filteredPackages, details),
+    [filteredPackages, details]
+  );
+  const currentDetailSummary = useMemo(
+    () => summarizePackDetails(currentDetails),
+    [currentDetails]
+  );
 
   // 撤销打包操作
   const handleRevokePackage = (pkg: PackageBatchItem) => {
@@ -315,6 +345,32 @@ export const SpecimenPackingView: React.FC<SpecimenPackingViewProps> = ({
                 </button>
               )}
             </div>
+
+            {/* 打包人 / 目的科室筛选（选项由数据去重生成并带条数） */}
+            <select
+              value={packerFilter}
+              onChange={(e) => setPackerFilter(e.target.value)}
+              className="h-7 px-2 bg-slate-50 border border-slate-200 rounded-md text-xs focus:bg-white focus:outline-none focus:border-sky-500"
+            >
+              <option value="all">全部打包人 ({packages.length})</option>
+              {packerOptions.map((opt) => (
+                <option key={opt.name} value={opt.name}>
+                  {opt.name} ({opt.count})
+                </option>
+              ))}
+            </select>
+            <select
+              value={destinationFilter}
+              onChange={(e) => setDestinationFilter(e.target.value)}
+              className="h-7 px-2 max-w-44 bg-slate-50 border border-slate-200 rounded-md text-xs focus:bg-white focus:outline-none focus:border-sky-500"
+            >
+              <option value="all">全部目的科室 ({packages.length})</option>
+              {destinationOptions.map((opt) => (
+                <option key={opt.name} value={opt.name}>
+                  {opt.name} ({opt.count})
+                </option>
+              ))}
+            </select>
           </div>
 
           {/* 右侧：动作按钮组 (与截图对应：[查询], [标本打包], [补打条码], [打印设置]) */}
@@ -359,6 +415,13 @@ export const SpecimenPackingView: React.FC<SpecimenPackingViewProps> = ({
           </div>
         </div>
       </div>
+
+      {/* 筛选后汇总条：批次构成与当前包明细构成实时联动 */}
+      <SpecimenPackingSummaryStrip
+        filtered={filteredSummary}
+        currentDetail={currentDetailSummary}
+        candidateCount={candidatePool.length}
+      />
 
       {/* ========================================================
           3. 双栏 Master-Detail 现代化工作台 (包列表 + 包明细)
@@ -409,16 +472,10 @@ export const SpecimenPackingView: React.FC<SpecimenPackingViewProps> = ({
                       {/* 状态 (已送检显示醒目绿色，已打包显示常规色) */}
                       <td className="px-3 py-2.5 border-r border-slate-100 whitespace-nowrap">
                         <span
-                          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-bold ${
-                            isDelivered
-                              ? 'text-emerald-700 bg-emerald-50 border border-emerald-200'
-                              : 'text-slate-700 bg-slate-100 border border-slate-200'
-                          }`}
+                          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-bold ${PACK_STATUS_BADGE_CLASS[pkg.status]}`}
                         >
                           <span
-                            className={`w-1.5 h-1.5 rounded-full ${
-                              isDelivered ? 'bg-emerald-500' : 'bg-slate-400'
-                            }`}
+                            className={`w-1.5 h-1.5 rounded-full ${PACK_STATUS_DOT_CLASS[pkg.status]}`}
                           />
                           {pkg.status}
                         </span>
@@ -552,13 +609,7 @@ export const SpecimenPackingView: React.FC<SpecimenPackingViewProps> = ({
                       {/* 患者类别 */}
                       <td className="px-3 py-2.5 border-r border-slate-100 text-center whitespace-nowrap">
                         <span
-                          className={`px-2 py-0.5 rounded text-[11px] font-medium ${
-                            detail.patientType === '住院'
-                              ? 'bg-sky-50 text-sky-700 border border-sky-200'
-                              : detail.patientType === '急诊'
-                              ? 'bg-rose-50 text-rose-700 border border-rose-200 font-bold'
-                              : 'bg-slate-100 text-slate-700 border border-slate-200'
-                          }`}
+                          className={`px-2 py-0.5 rounded text-[11px] font-medium ${PATIENT_TYPE_CLASS[detail.patientType]}`}
                         >
                           {detail.patientType}
                         </span>
@@ -578,15 +629,7 @@ export const SpecimenPackingView: React.FC<SpecimenPackingViewProps> = ({
                       <td className="px-3 py-2.5 border-r border-slate-100 whitespace-nowrap">
                         <span className="inline-flex items-center gap-1.5 font-medium text-slate-800">
                           <span
-                            className={`w-2 h-2 rounded-full ${
-                              detail.sampleType === '全血'
-                                ? 'bg-purple-500'
-                                : detail.sampleType === '血清'
-                                ? 'bg-amber-500'
-                                : detail.sampleType === '血浆'
-                                ? 'bg-sky-500'
-                                : 'bg-yellow-400'
-                            }`}
+                            className={`w-2 h-2 rounded-full ${SAMPLE_TYPE_DOT_CLASS[detail.sampleType]}`}
                           />
                           {detail.sampleType}
                         </span>
@@ -917,9 +960,11 @@ export const SpecimenPackingView: React.FC<SpecimenPackingViewProps> = ({
                   onChange={(e) => setPackPrinter(e.target.value)}
                   className="w-full h-8 px-2.5 border border-slate-300 rounded bg-white text-xs"
                 >
-                  <option value="TSC TX200 (病区打包标签专用机)">TSC TX200 (病区打包标签专用机)</option>
-                  <option value="Zebra ZD888T (冷链转运箱签)">Zebra ZD888T (冷链转运箱签)</option>
-                  <option value="Postek G2108 (便携蓝牙打标机)">Postek G2108 (便携蓝牙打标机)</option>
+                  {PACK_PRINTER_OPTIONS.map((option) => (
+                    <option key={option} value={option}>
+                      {option}
+                    </option>
+                  ))}
                 </select>
               </div>
 
@@ -930,9 +975,11 @@ export const SpecimenPackingView: React.FC<SpecimenPackingViewProps> = ({
                   onChange={(e) => setPackLabelSize(e.target.value)}
                   className="w-full h-8 px-2.5 border border-slate-300 rounded bg-white text-xs"
                 >
-                  <option value="80mm × 50mm (箱签/包签大标)">80mm × 50mm (箱签/包签大标 - 标配推荐)</option>
-                  <option value="60mm × 40mm (中型转运盒)">60mm × 40mm (中型转运盒)</option>
-                  <option value="50mm × 30mm (试管同款微缩签)">50mm × 30mm (试管同款微缩签)</option>
+                  {PACK_LABEL_SIZE_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
                 </select>
               </div>
 

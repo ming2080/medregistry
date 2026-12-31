@@ -1,29 +1,8 @@
-export interface PackageDetailItem {
-  id: string;
-  patientName: string;
-  patientType: '住院' | '门诊' | '急诊' | '体检';
-  medicalRecordNo: string;
-  barcode: string;
-  sampleType: '全血' | '血清' | '血浆' | '尿液' | '痰液' | '胸水' | '便';
-  testItem: string;
-  applyDept: string;
-  doctor: string;
-  packageBarcode: string;
-  tubeContainer?: string;
-  specimenStatus?: '已打包' | '已送检';
-}
+// 标本打包页数据：包批次、包明细与待打包池；类型已抽离到
+// types/specimenPacking，此处转发导出保持既有引用不变。
+import type { PackageBatchItem, PackageDetailItem } from '../types/specimenPacking';
 
-export interface PackageBatchItem {
-  id: string;
-  status: '已打包' | '已送检' | '已签收';
-  packageBarcode: string;
-  packer: string;
-  packTime: string;
-  itemCount: number;
-  fromDept: string;
-  destinationDept: string;
-  transferBoxNo?: string;
-}
+export type { PackageBatchItem, PackageDetailItem };
 
 export const DEFAULT_PACK_START_DATE = '2026-10-26 00:00';
 export const DEFAULT_PACK_END_DATE = '2026-10-26 23:59';
